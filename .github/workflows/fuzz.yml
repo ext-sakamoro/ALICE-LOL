@@ -106,7 +106,10 @@ jobs:
       # optional path dep (alice-physics) の manifest は要らない: fuzz の lock は physics を含まず、
       # sibling が無くても `cargo check --locked` が通る (以前の stub 作成 step は撤去)
       - name: Install cargo-fuzz
-        run: cargo install cargo-fuzz --locked
+        # an exact version built by a pinned toolchain (the repository's rust-toolchain.toml channel)
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal
+          cargo +1.98.1 install cargo-fuzz --version 0.13.2 --locked
 
       # build は blocking: compile error を continue-on-error で隠さない
       # (job-level continue-on-error だと fuzz target の

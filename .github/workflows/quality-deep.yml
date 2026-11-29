@@ -109,7 +109,10 @@ jobs:
           workspaces: ALICE-LOL
 
       - name: Install cargo-mutants
-        uses: taiki-e/install-action@cargo-mutants
+        uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
+        with:
+          tool: cargo-mutants@27.1.0
+          fallback: none
 
       # `--in-place` は multi-repo layout で必須 (tree copy すると `../../ALICE-SDF`
       # 等の sibling path dep が切れる)

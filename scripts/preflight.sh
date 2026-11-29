@@ -237,6 +237,8 @@ python3 scripts/test_workflow_pipefail.py
 python3 scripts/workflow_pipefail.py
 python3 scripts/test_workflow_concurrency.py
 python3 scripts/workflow_concurrency.py
+python3 scripts/test_workflow_tool_pins.py
+python3 scripts/workflow_tool_pins.py
 python3 scripts/test_grid_teeth_check.py
 bash scripts/grid_teeth_check.sh --anchors-only
 python3 scripts/test_changed_paths.py
