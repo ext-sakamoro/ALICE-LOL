@@ -47,6 +47,9 @@ EXEMPT = {
     ("scripts/test_shared_files.py",
      'shown = subprocess.run(["git", "-C", str(ROOT), "show", f"HEAD:{rel}"], check=True, capture_output=True)'):
         "reads HEAD, the checked-out commit, which a one-commit shallow clone has; no other revision",
+    ("scripts/test_law_readme_block_check.py",
+     "# (ALICE-DB 11-28, windows-latest: git show of the generator and the generator's output decoded with"):
+        "a comment that names the command an earlier failure ran; the test runs no git command on this repository's history",
 }
 
 
