@@ -88,9 +88,9 @@ class Roster(unittest.TestCase):
             (".github/workflows/ci.yml", "        run: scripts/registry_consumer.sh\n",
              "        run: |\n          python3 scripts/package_integrity.py --member alice-lol-layout\n"
              "          scripts/registry_consumer.sh\n", "--member alice-lol-layout"),
-            ("scripts/preflight.sh", "REGISTRY_CONSUMER_ALLOW_DIRTY=1 scripts/registry_consumer.sh\n",
+            ("scripts/preflight.sh", '( export CARGO_TERM_COLOR="always"; scripts/registry_consumer.sh )\n',
              "python3 scripts/package_integrity.py --member alice-lol\n"
-             "REGISTRY_CONSUMER_ALLOW_DIRTY=1 scripts/registry_consumer.sh\n", "--member alice-lol"),
+             '( export CARGO_TERM_COLOR="always"; scripts/registry_consumer.sh )\n', "--member alice-lol"),
             (".github/workflows/ci.yml", "        run: scripts/registry_consumer.sh\n",
              "        run: cargo publish --dry-run -p alice-lol\n", "cargo publish"),
             (".github/workflows/ci.yml", "--workspace --exclude alice-lol --lib",
@@ -212,6 +212,25 @@ class Roster(unittest.TestCase):
     def test_no_member_read_fails(self):
         (self.root / "Cargo.toml").write_text("[workspace]\nmembers = []\n", encoding="utf-8")
         self.assertEqual(self.run_check()[0], 2)
+
+
+class ClippyLibLine(unittest.TestCase):
+    """the library clippy line is read with its CLIPPY_CONF_DIR value bare or quoted (the generated preflight
+    quotes values: `export CLIPPY_CONF_DIR=".github/clippy-lib"`), so the reader never compares nothing"""
+
+    MEMBERS = {"alice-lol", "alice-lol-macro"}
+
+    def covered(self, line: str):
+        return rr.clippy_lib_covered(line + "\n", "scripts/preflight.sh", self.MEMBERS)
+
+    def test_bare_double_and_single_quoted_values_are_read(self):
+        for value in ('.github/clippy-lib', '".github/clippy-lib"', "'.github/clippy-lib'"):
+            with self.subTest(value=value):
+                line = f"( export CLIPPY_CONF_DIR={value}; cargo clippy --quiet -p alice-lol --lib )"
+                self.assertEqual(self.covered(line), {"alice-lol"})
+
+    def test_another_conf_dir_is_not_the_library_line(self):
+        self.assertIsNone(self.covered('( export CLIPPY_CONF_DIR=".github/clippy-other"; cargo clippy -p alice-lol )'))
 
 
 if __name__ == "__main__":

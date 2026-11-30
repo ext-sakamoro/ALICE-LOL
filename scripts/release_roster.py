@@ -135,7 +135,7 @@ def clippy_lib_covered(text: str, rel: str, members: set[str]) -> set[str] | Non
     """the members the library clippy commands of a file lint (None: no such command)"""
     covered, read = set(), False
     for step in _steps(text, rel):
-        if not re.search(r"CLIPPY_CONF_DIR[:=]\s*\.github/clippy-lib", step):
+        if not re.search(r"CLIPPY_CONF_DIR[:=]\s*[\"']?\.github/clippy-lib", step):
             continue
         for line in step.splitlines():
             if "cargo clippy" not in line or line.lstrip().startswith("#"):
