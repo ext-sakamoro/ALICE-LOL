@@ -35,7 +35,7 @@ sha2 = { version = "0.10", default-features = false }
 # stack を伸ばす (rustc と同じ手法) MIT OR Apache-2.0
 stacker = "0.1"
 # HMAC-SHA256 for rule laws (feature `crypto-calls`, off by default)
-alice-sign = { git = "https://github.com/ext-sakamoro/ALICE-Sign", branch = "main", version = "0.2", default-features = false, optional = true }
+alice-sign = { git = "https://github.com/ext-sakamoro/ALICE-Sign", branch = "main", version = "0.3", default-features = false, optional = true }
 # Optional; only pulled in when `llm-bridge` is enabled. Exposes the
 # GBNF parser + FSM + sampling helpers so downstream can drive
 # grammar-constrained decoding without depending on alice-llm directly.
