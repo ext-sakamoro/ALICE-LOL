@@ -79,6 +79,8 @@ path = "alice_lol::layout::LAYOUT_SEMANTICS_ID"
 # behaviour of motion_law; it is in every motion-law identifier, so it moves only with a breaking version
 [[id]]
 path = "alice_lol::motion_law::MOTION_SEMANTICS_ID"
+previous = "alice_lol::motion_law::PREVIOUS_MOTION_SEMANTICS_IDS"
+previous-tests = ["tests/law_ref_oracle.rs::a_reference_under_the_semantics_before_colour_still_resolves"]
 
 # the semantics of the proportion laws (kind proportion): the fold of PROPORTION_SEMANTICS_PINS,
 # measured from the behaviour of proportion_law; it is in every proportion-law identifier, so it

@@ -170,7 +170,7 @@ fn files_that_do_not_read() {
         ok.replace("param a", "param phase"),
         ok.replace("let b", "let a"),
         ok.replace("1 + b", "1 + c"),
-        format!("{ok}channel glow = 1\n"),
+        format!("{ok}channel sparkle = 1\n"),
         format!("{ok}channel scale = 2\n"),
         format!("{ok}let late = 1\n"),
         format!("{ok}colour red\n"),
@@ -210,7 +210,7 @@ fn the_identifier_names_the_law_not_its_spelling() {
     // pinned: a literal for a fixed declaration
     assert_eq!(
         hex(&a),
-        "233b609d727f2f8bf886d385b9727d361af4083cb958655fc788a69562166001"
+        "5268398d460053501cb688f397ca80208a0348687b85591976ee859ee5f06575"
     );
 }
 
@@ -246,7 +246,7 @@ fn the_heartbeat_law_swells_twice_per_beat() {
     let law = MotionLaw::from_file(&text).unwrap();
     assert_eq!(
         hex(&law.law_id()),
-        "f8fbe0185a62b9de65242c08d4216f040dcc695bf6c2b331f6e87e50e22a3612"
+        "3d34f21e2f67cb841361942df13e20a918354bdec0999f156f49fcc887298980"
     );
     let b = law.bind(&[("bpm", 60.0), ("depth", 0.1)]).unwrap();
     assert_eq!(b.timing().period_ms, 1000);

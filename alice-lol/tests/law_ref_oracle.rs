@@ -7,9 +7,13 @@
 
 use std::path::Path;
 
+use alice_lol::law_id::fold_semantics_pins;
 use alice_lol::law_ref::{LawRef, LawRefError, HEADER_LEN, MAGIC, ROW_LEN};
 use alice_lol::layout::{decode, parse, Budget, DecodeError, FieldValue, Layout};
-use alice_lol::motion_law::{MotionLaw, SampleError, MOTION_SEMANTICS_ID};
+use alice_lol::motion_law::{
+    motion_semantics_fingerprints, MotionLaw, SampleError, MOTION_SEMANTICS_ID,
+    PREVIOUS_MOTION_SEMANTICS_IDS,
+};
 use alice_lol::proportion_law::{ProportionLaw, PROPORTION_SEMANTICS_ID};
 
 fn file(rel: &str) -> String {
@@ -315,5 +319,62 @@ fn a_proportion_reference_resolves_to_its_law_and_no_other_kind() {
         LawRefError::Param(SampleError::ParamOutOfRange {
             name: "length".into()
         })
+    );
+}
+
+/// The motion semantics before the colour channels still reproduce: its pins are the first two
+/// of today's, refolded they give the listed identifier; a reference written under it still
+/// resolves a law that sets no colour channel, and a law that sets one is refused under it
+#[test]
+fn a_reference_under_the_semantics_before_colour_still_resolves() {
+    assert_eq!(PREVIOUS_MOTION_SEMANTICS_IDS.len(), 1);
+    let before = PREVIOUS_MOTION_SEMANTICS_IDS[0];
+    let measured = motion_semantics_fingerprints();
+    assert_eq!(fold_semantics_pins(&measured[..2]), before);
+    assert_ne!(before, MOTION_SEMANTICS_ID);
+
+    let law = heartbeat();
+    let now = LawRef::motion(&law, &[("bpm", 60.0)]).unwrap();
+    let old = LawRef {
+        semantics_id: before,
+        law_id: law.law_id_under(&before),
+        params: now.params.clone(),
+    };
+    let bytes = old.to_bytes().unwrap();
+    let a = LawRef::from_bytes(&bytes)
+        .unwrap()
+        .resolve_motion(&law)
+        .unwrap();
+    let b = now.resolve_motion(&law).unwrap();
+    for t in [0, 100, 300, 777] {
+        assert_eq!(a.sample(t, 1, 3).unwrap(), b.sample(t, 1, 3).unwrap());
+    }
+    // the identifier under the earlier semantics is the law's identifier under it, not today's
+    let wrong = LawRef {
+        law_id: law.law_id(),
+        ..old
+    };
+    assert!(matches!(
+        wrong.resolve_motion(&law).unwrap_err(),
+        LawRefError::LawMismatch { .. }
+    ));
+    // a law with a colour channel did not exist under the earlier semantics
+    let coloured = MotionLaw::from_file(
+        &file("laws/motion/heartbeat.law")
+            .replace("channel luminance", "channel hue = 0.9\nchannel luminance"),
+    )
+    .unwrap();
+    assert!(coloured.sets_colour() && !law.sets_colour());
+    let forged = LawRef {
+        semantics_id: before,
+        law_id: coloured.law_id_under(&before),
+        params: vec![("bpm".to_owned(), 60.0), ("depth".to_owned(), 0.06)],
+    };
+    assert_eq!(
+        forged.resolve_motion(&coloured).unwrap_err(),
+        LawRefError::SemanticsMismatch {
+            ours: MOTION_SEMANTICS_ID,
+            theirs: before
+        }
     );
 }

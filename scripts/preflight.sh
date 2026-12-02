@@ -2209,7 +2209,7 @@ step "ci.yml / geometry-digest: Geometry identifier and digest oracles"
   scripts/cargo_test_nonzero.sh -p alice-lol --lib geometry_id
   scripts/cargo_test_nonzero.sh -p alice-lol --lib quat_from_euler_xyz_is_bit_identical_across_architectures
   scripts/cargo_test_nonzero.sh -p alice-lol --lib y_component_cancellation_preserves_a_negative_zero_input
-  scripts/run_tests.sh geometry_id_oracle=4,stdlib_profile_determinism_oracle,laser_pattern_digest_golden,golden_compare=9,motion_frame_oracle=6 -- \
+  scripts/run_tests.sh geometry_id_oracle=4,stdlib_profile_determinism_oracle,laser_pattern_digest_golden,golden_compare=9,motion_frame_oracle=10 -- \
     cargo test -p alice-lol --test geometry_id_oracle --test stdlib_profile_determinism_oracle \
     --test laser_pattern_digest_golden --test golden_compare --test motion_frame_oracle
 )
@@ -2230,7 +2230,7 @@ step "ci.yml / geometry-digest: Geometry identifier and digest oracles [profile=
   scripts/cargo_test_nonzero.sh -p alice-lol --release --lib geometry_id
   scripts/cargo_test_nonzero.sh -p alice-lol --release --lib quat_from_euler_xyz_is_bit_identical_across_architectures
   scripts/cargo_test_nonzero.sh -p alice-lol --release --lib y_component_cancellation_preserves_a_negative_zero_input
-  scripts/run_tests.sh geometry_id_oracle=4,stdlib_profile_determinism_oracle,laser_pattern_digest_golden,golden_compare=9,motion_frame_oracle=6 -- \
+  scripts/run_tests.sh geometry_id_oracle=4,stdlib_profile_determinism_oracle,laser_pattern_digest_golden,golden_compare=9,motion_frame_oracle=10 -- \
     cargo test -p alice-lol --release --test geometry_id_oracle --test stdlib_profile_determinism_oracle \
     --test laser_pattern_digest_golden --test golden_compare --test motion_frame_oracle
 )

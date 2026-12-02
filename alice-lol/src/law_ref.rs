@@ -19,7 +19,9 @@
 
 use std::fmt;
 
-use crate::motion_law::{BoundMotion, MotionLaw, SampleError, MOTION_SEMANTICS_ID};
+use crate::motion_law::{
+    is_known_motion_semantics, BoundMotion, MotionLaw, SampleError, MOTION_SEMANTICS_ID,
+};
 use crate::proportion_law::{BoundProportion, ProportionLaw, PROPORTION_SEMANTICS_ID};
 
 /// The first four bytes of an encoded reference
@@ -260,13 +262,16 @@ impl LawRef {
     /// identifiers named), [`LawRefError::ParamNames`] when the names are not the law's in its
     /// order, [`LawRefError::Param`] when a value is outside its range
     pub fn resolve_motion<'a>(&self, law: &'a MotionLaw) -> Result<BoundMotion<'a>, LawRefError> {
-        if self.semantics_id != MOTION_SEMANTICS_ID {
+        let earlier = self.semantics_id != MOTION_SEMANTICS_ID;
+        if !is_known_motion_semantics(&self.semantics_id) || (earlier && law.sets_colour()) {
             return Err(LawRefError::SemanticsMismatch {
                 ours: MOTION_SEMANTICS_ID,
                 theirs: self.semantics_id,
             });
         }
-        let ours = law.law_id();
+        // under an earlier semantics that still reproduces, the law is named by its identifier
+        // under that semantics
+        let ours = law.law_id_under(&self.semantics_id);
         if ours != self.law_id {
             return Err(LawRefError::LawMismatch {
                 ours,

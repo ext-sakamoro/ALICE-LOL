@@ -18,11 +18,19 @@
 //!   `((x + 0.5) / PX_PER_EM, height_em - (y + 0.5) / PX_PER_EM)` in em, y up
 //! - glyph `i`'s point in its own frame: `q = p - origin - (offset_x, offset_y)`, rotated by
 //!   `-rotate` and divided by `scale`; its distance is `eval_2d(shape, q) * scale - dilate`
-//! - coverage `clamp(0.5 - d * PX_PER_EM, 0, 1)` (a one-pixel edge), times `alpha` and
-//!   `luminance`; a pixel is the largest value over the glyphs (so their order does not
-//!   matter)
-//! - the value `v` is stored as `floor(v * 255 + 0.5)`; a value that is not finite is stored
-//!   as 0
+//! - coverage `cov = clamp(0.5 - d * PX_PER_EM, 0, 1)` (a one-pixel edge); the halo
+//!   `glow * (1 - d / GLOW_RADIUS_EM)^2` for `0 < d < GLOW_RADIUS_EM`, `glow` for `d <= 0`,
+//!   else 0; the glyph's alpha `a = (cov + (1 - cov) * halo) * alpha`
+//! - the glyph's colour is HSL (`hue` in turns, `saturation`, `lightness`), times `luminance`,
+//!   premultiplied by `a`
+//! - the glyphs are laid one over the other in reading order, a later glyph on top:
+//!   `out = glyph + out * (1 - a)` for each of red, green, blue and alpha, starting from 0
+//!   (transparent)
+//! - a pixel is four values, red, green, blue and alpha, premultiplied; each value `v` is
+//!   stored as `floor(v * 255 + 0.5)`; a value that is not finite is stored as 0
+//!
+//! A law that sets no colour channel draws white without a halo, so a glyph that overlaps no
+//! other has red = green = blue = `cov * alpha * luminance` and alpha = `cov * alpha`.
 
 use std::fmt;
 
@@ -38,17 +46,24 @@ pub const PX_PER_EM: u32 = 128;
 pub const MAX_SIDE: u32 = 4096;
 /// The most glyphs of a word
 pub const MAX_GLYPHS: usize = 256;
+/// How far outside the shape the halo of `glow` reaches, in em (16 pixels)
+pub const GLOW_RADIUS_EM: f32 = 0.125;
+/// Values per pixel: red, green, blue, alpha
+pub const CHANNELS_PER_PIXEL: usize = 4;
 
 /// What the reference raster means, as pins measured from its behaviour
 /// ([`frame_semantics_fingerprints`]; the oracle recomputes every one)
 pub const FRAME_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[(
-    "frame: 128 px per em, pixel centres, one-pixel edge, max over glyphs, u8 halves up, NaN 0",
-    hex32("ddda47062a75e946783b6977f0ea1b715df6745db3f8c6743f48dda9a9197d65"),
+    "frame: 128 px per em, pixel centres, one-pixel edge, HSL colour, glow halo 1/8 em, \
+     premultiplied RGBA laid over in reading order, u8 halves up, NaN 0",
+    hex32("fe9b59a9d9b839526483a9978d95573557b6ea57de408a2f8b45311779e5a79d"),
 )];
 
 /// The fold of [`FRAME_SEMANTICS_PINS`], the first thing [`frame_hash`] hashes
 pub const FRAME_SEMANTICS_ID: [u8; 32] =
-    hex32("111edba290bdd5997a0afef3418471009be11abc2a7d575b3cbeb3b854180ea0");
+    hex32("13a9146eb89b4261c2cc7a6d0bbb1b4457fe782b7cd5395fef8a2982f613ae9a");
+// No earlier value of FRAME_SEMANTICS_ID is kept: `111edba2…` (one grey value a pixel, the
+// largest over the glyphs) cannot be reproduced, a frame being four values a pixel now.
 
 /// One glyph of a word
 #[derive(Debug, Clone)]
@@ -70,14 +85,15 @@ pub struct Word {
     pub height_em: f32,
 }
 
-/// A reference frame: rows from the top, one byte per pixel
+/// A reference frame: rows from the top, four bytes per pixel (red, green, blue, alpha,
+/// premultiplied)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame {
     /// pixels per row
     pub width: u32,
     /// rows
     pub height: u32,
-    /// `width * height` values, row-major
+    /// `width * height * 4` values, row-major, red, green, blue, alpha per pixel
     pub pixels: Vec<u8>,
 }
 
@@ -129,13 +145,54 @@ fn quantize(v: f32) -> u8 {
     }
 }
 
+/// The red, green and blue of HSL `hue` (turns, `[0, 1)`), `saturation` and `lightness`
+/// (both `[0, 1]`): the usual six sectors, each value a fixed sequence of `f32` operations
+// no fused multiply-add: part of FRAME_SEMANTICS_ID
+#[allow(clippy::suboptimal_flops)]
+#[must_use]
+pub fn hsl_to_rgb(hue: f32, saturation: f32, lightness: f32) -> [f32; 3] {
+    let chroma = (1.0 - (2.0 * lightness - 1.0).abs()) * saturation;
+    let h6 = hue * 6.0;
+    let within_two = h6 - 2.0 * (h6 * 0.5).floor();
+    let second = chroma * (1.0 - (within_two - 1.0).abs());
+    let base = lightness - chroma * 0.5;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // hue in [0, 1)
+    let sector = (h6.floor() as u32).min(5);
+    let (red, green, blue) = match sector {
+        0 => (chroma, second, 0.0),
+        1 => (second, chroma, 0.0),
+        2 => (0.0, chroma, second),
+        3 => (0.0, second, chroma),
+        4 => (second, 0.0, chroma),
+        _ => (chroma, 0.0, second),
+    };
+    [red + base, green + base, blue + base]
+}
+
+// no fused multiply-add: part of FRAME_SEMANTICS_ID
+#[allow(clippy::suboptimal_flops)]
+fn halo(glow: f32, d: f32) -> f32 {
+    if d <= 0.0 {
+        glow
+    } else if d < GLOW_RADIUS_EM {
+        let t = 1.0 - d / GLOW_RADIUS_EM;
+        glow * t * t
+    } else {
+        // past the radius, and a NaN distance (it compares false above)
+        0.0
+    }
+}
+
 /// The frame of `word` under `motion` at `t_ms` milliseconds
 ///
 /// # Errors
 ///
 /// [`FrameError::Size`], [`FrameError::GlyphCount`], or [`FrameError::Motion`] when a
 /// glyph's channels cannot be sampled
-#[allow(clippy::cast_precision_loss)] // pixel indices are below MAX_SIDE, exact in f32
+#[allow(clippy::cast_precision_loss)]
+// pixel indices are below MAX_SIDE, exact in f32
+// no fused multiply-add: the laying over is part of FRAME_SEMANTICS_ID
+#[allow(clippy::suboptimal_flops)]
 pub fn render_frame(word: &Word, motion: &BoundMotion<'_>, t_ms: u64) -> Result<Frame, FrameError> {
     let (Some(width), Some(height)) = (side(word.width_em), side(word.height_em)) else {
         return Err(FrameError::Size);
@@ -144,20 +201,27 @@ pub fn render_frame(word: &Word, motion: &BoundMotion<'_>, t_ms: u64) -> Result<
         return Err(FrameError::GlyphCount);
     }
     let n = u32::try_from(word.glyphs.len()).map_err(|_| FrameError::GlyphCount)?;
-    let mut placed: Vec<(&Glyph, Channels, f32, f32)> = Vec::with_capacity(word.glyphs.len());
+    let mut placed: Vec<(&Glyph, Channels, f32, f32, [f32; 3])> =
+        Vec::with_capacity(word.glyphs.len());
     for (i, g) in (0..n).zip(&word.glyphs) {
         let c = motion.sample(t_ms, i, n).map_err(FrameError::Motion)?;
         let (s, co) = alice_det_math::sin_cos(c.rotate);
-        placed.push((g, c, s, co));
+        let rgb = hsl_to_rgb(c.hue, c.saturation, c.lightness);
+        let lit = [
+            rgb[0] * c.luminance,
+            rgb[1] * c.luminance,
+            rgb[2] * c.luminance,
+        ];
+        placed.push((g, c, s, co, lit));
     }
     let density = PX_PER_EM as f32;
-    let mut pixels = Vec::with_capacity(width as usize * height as usize);
+    let mut pixels = Vec::with_capacity(width as usize * height as usize * CHANNELS_PER_PIXEL);
     for y in 0..height {
         let py = word.height_em - (y as f32 + 0.5) / density;
         for x in 0..width {
             let px = (x as f32 + 0.5) / density;
-            let mut best = 0.0_f32;
-            for (g, c, s, co) in &placed {
+            let mut out = [0.0_f32; 4];
+            for (g, c, s, co, lit) in &placed {
                 let qx = px - g.origin[0] - c.offset_x;
                 let qy = py - g.origin[1] - c.offset_y;
                 // rotate by -rotate: (x cos + y sin, -x sin + y cos)
@@ -165,13 +229,17 @@ pub fn render_frame(word: &Word, motion: &BoundMotion<'_>, t_ms: u64) -> Result<
                 let ry = (-qx) * s + qy * co;
                 let d = eval_2d(&g.shape, [rx / c.scale, ry / c.scale]) * c.scale - c.dilate;
                 let coverage = (0.5 - d * density).clamp(0.0, 1.0);
-                let v = coverage * c.alpha * c.luminance;
-                // a NaN never wins (it compares false), so the pixel stays finite
-                if v > best {
-                    best = v;
-                }
+                let a = (coverage + (1.0 - coverage) * halo(c.glow, d)) * c.alpha;
+                let keep = 1.0 - a;
+                out = [
+                    lit[0] * a + out[0] * keep,
+                    lit[1] * a + out[1] * keep,
+                    lit[2] * a + out[2] * keep,
+                    a + out[3] * keep,
+                ];
             }
-            pixels.push(quantize(best));
+            // a NaN (a distance that is not a number) is stored as 0
+            pixels.extend(out.map(quantize));
         }
     }
     Ok(Frame {
@@ -181,16 +249,25 @@ pub fn render_frame(word: &Word, motion: &BoundMotion<'_>, t_ms: u64) -> Result<
     })
 }
 
-/// The mean of a frame's stored values, scaled to `[0, 1]` (the sum is exact: an integer)
+/// The mean relative luminance of a frame's pixels over black, scaled to `[0, 1]`
+///
+/// Each pixel's stored red, green and blue are weighted `2126 : 7152 : 722` (Rec. 709, the weights
+/// sum to 10 000); the sum is exact (an integer), so a grey pixel `v` counts as `v`
 #[must_use]
 #[allow(clippy::cast_precision_loss)] // the sum and the count are below 2^53
 pub fn frame_luminance(frame: &Frame) -> f64 {
-    let sum: u64 = frame.pixels.iter().map(|&p| u64::from(p)).sum();
-    let n = frame.pixels.len() as f64;
+    let sum: u64 = frame
+        .pixels
+        .as_chunks::<CHANNELS_PER_PIXEL>()
+        .0
+        .iter()
+        .map(|p| 2126 * u64::from(p[0]) + 7152 * u64::from(p[1]) + 722 * u64::from(p[2]))
+        .sum();
+    let n = (frame.pixels.len() / CHANNELS_PER_PIXEL) as f64;
     if n == 0.0 {
         0.0
     } else {
-        sum as f64 / (n * 255.0)
+        sum as f64 / (n * 255.0 * 10_000.0)
     }
 }
 
@@ -271,6 +348,10 @@ channel rotate = 0.4 * phase
 channel dilate = 0.01 * cos(2 * pi * phase)
 channel alpha = 0.5 + phase
 channel luminance = 1 - 0.3 * phase
+channel hue = phase + i / n
+channel saturation = 1.2 - phase
+channel lightness = 0.3 + 0.5 * phase
+channel glow = phase * 1.4 - 0.2
 ";
 
 /// The measured value of every pin of [`FRAME_SEMANTICS_PINS`]
@@ -301,6 +382,30 @@ pub fn frame_semantics_fingerprints() -> Vec<(&'static str, [u8; 32])> {
         2.0,
     ] {
         h.update([quantize(v)]);
+    }
+    // the colour at each sector's start and middle, the grey and white ends, and the halo
+    // across its radius
+    for k in 0..12u8 {
+        let rgb = hsl_to_rgb(f32::from(k) / 12.0, 0.8, 0.4);
+        for v in rgb {
+            h.update(v.to_bits().to_le_bytes());
+        }
+    }
+    for (s, l) in [(0.0, 0.5), (1.0, 1.0), (1.0, 0.0), (0.37, 0.71)] {
+        for v in hsl_to_rgb(0.9, s, l) {
+            h.update(v.to_bits().to_le_bytes());
+        }
+    }
+    for d in [
+        -0.1,
+        0.0,
+        0.03,
+        GLOW_RADIUS_EM * 0.5,
+        GLOW_RADIUS_EM,
+        1.0,
+        f32::NAN,
+    ] {
+        h.update(halo(0.7, d).to_bits().to_le_bytes());
     }
     vec![(FRAME_SEMANTICS_PINS[0].0, h.finalize().into())]
 }

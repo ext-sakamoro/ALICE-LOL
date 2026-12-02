@@ -1,8 +1,8 @@
 //! Motion laws (`kind motion`): how a run of glyphs moves over time
 //!
 //! A motion law names its parameters, the length of its loop and, for each glyph at each
-//! instant, a fixed set of channels (offset, scale, rotation, dilation, alpha, luminance)
-//! that a renderer applies to the glyph's shape. The same law, the same parameter values and
+//! instant, a fixed set of channels (offset, scale, rotation, dilation, alpha, luminance,
+//! hue, saturation, lightness, glow) that a renderer applies to the glyph's shape. The same law, the same parameter values and
 //! the same instant give the same bits on every platform: time is an integer number of
 //! milliseconds, the loop position is computed from integers, and the expressions are the
 //! expressions of research laws (`f64` without fused multiply-add, `alice-det-math` for
@@ -43,8 +43,13 @@
 //!
 //! # Channels
 //!
-//! Each channel value must be finite; `scale` must be positive; `alpha` and `luminance` are
-//! clamped to `[0, 1]` after the conversion to `f32`.
+//! Each channel value must be finite; `scale` must be positive; `alpha`, `luminance`,
+//! `saturation`, `lightness` and `glow` are clamped to `[0, 1]` after the conversion to `f32`;
+//! `hue` is in turns (1 is a full circle) and is wrapped into `[0, 1)` after the conversion.
+//!
+//! The colour of a glyph is `hue`, `saturation` and `lightness` read as HSL; the identity
+//! (`lightness` 1) is white whatever the hue, so a law that sets no colour channel draws white.
+//! `glow` is the strength of a halo just outside the shape, in the glyph's own colour.
 
 use std::fmt;
 
@@ -55,7 +60,7 @@ use crate::research_law::{CompiledExpr, LawExpr};
 pub const MOTION_LAW_KIND: &[u8] = b"lol.law.motion/v1";
 
 /// The channels a motion law may set, in the order [`Channels`] holds them
-pub const CHANNELS: [&str; 7] = [
+pub const CHANNELS: [&str; 11] = [
     "offset_x",
     "offset_y",
     "scale",
@@ -63,7 +68,16 @@ pub const CHANNELS: [&str; 7] = [
     "dilate",
     "alpha",
     "luminance",
+    "hue",
+    "saturation",
+    "lightness",
+    "glow",
 ];
+
+/// How many of [`CHANNELS`] the first motion semantics had (the shape and brightness ones);
+/// the first pin hashes these, so it still measures what it measured before the colour
+/// channels were added
+pub const SHAPE_CHANNELS: usize = 7;
 
 /// The longest loop and the largest stagger (one hour, in milliseconds)
 pub const MAX_PERIOD_MS: u64 = 3_600_000;
@@ -86,11 +100,28 @@ pub const MOTION_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[
         "motion: the expression functions of research laws",
         hex32("ee1b39dde2b1e577892f19daee2fb514a7b43f56be7d2211061de1ddac28fad3"),
     ),
+    (
+        "motion: hue in turns wrapped into [0, 1), saturation, lightness and glow clamped to [0, 1]",
+        hex32("192202f39d1721d775c0db78aa42a08d9f30021fa2c97ad49443cc1e78f1c425"),
+    ),
 ];
 
 /// The fold of [`MOTION_SEMANTICS_PINS`] (the oracle checks the two agree)
 pub const MOTION_SEMANTICS_ID: [u8; 32] =
-    hex32("dfcf2c6cd34b5b43f2503a17283307b9cb27a8163b6970b1c961888ee18278b8");
+    hex32("2645e28fd90d2fd74194e5be52bd7518ccf200ea76d3da415dfbdfd404e36e64");
+
+/// Earlier values of [`MOTION_SEMANTICS_ID`] whose behaviour still reproduces bit for bit
+///
+/// A reference written under one of them still resolves (its law's identifier is recomputed
+/// under it). An entry stays only while its pins still measure the same; the oracle refolds
+/// each from today's measurement.
+///
+/// `dfcf2c6c…`: the semantics before the colour channels. Its two pins are the first two of
+/// [`MOTION_SEMANTICS_PINS`], unchanged: a law that sets no colour channel samples the same
+/// shape and brightness channels as before.
+pub const PREVIOUS_MOTION_SEMANTICS_IDS: &[[u8; 32]] = &[hex32(
+    "dfcf2c6cd34b5b43f2503a17283307b9cb27a8163b6970b1c961888ee18278b8",
+)];
 
 /// A motion law that does not read, with the line it was on (0 for the whole file)
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -208,6 +239,14 @@ pub struct Channels {
     pub alpha: f32,
     /// brightness in `[0, 1]`
     pub luminance: f32,
+    /// colour hue in turns, in `[0, 1)` (0 red, 1/3 green, 2/3 blue)
+    pub hue: f32,
+    /// colour saturation in `[0, 1]`
+    pub saturation: f32,
+    /// colour lightness in `[0, 1]` (1 is white, 0 black, 0.5 the full colour)
+    pub lightness: f32,
+    /// strength of the halo outside the shape, in `[0, 1]`
+    pub glow: f32,
 }
 
 impl Channels {
@@ -220,11 +259,15 @@ impl Channels {
         dilate: 0.0,
         alpha: 1.0,
         luminance: 1.0,
+        hue: 0.0,
+        saturation: 1.0,
+        lightness: 1.0,
+        glow: 0.0,
     };
 
     /// The channels as their bit patterns, in the order of [`CHANNELS`]
     #[must_use]
-    pub const fn to_bits(&self) -> [u32; 7] {
+    pub const fn to_bits(&self) -> [u32; 11] {
         [
             self.offset_x.to_bits(),
             self.offset_y.to_bits(),
@@ -233,6 +276,10 @@ impl Channels {
             self.dilate.to_bits(),
             self.alpha.to_bits(),
             self.luminance.to_bits(),
+            self.hue.to_bits(),
+            self.saturation.to_bits(),
+            self.lightness.to_bits(),
+            self.glow.to_bits(),
         ]
     }
 }
@@ -530,7 +577,19 @@ impl MotionLaw {
         self.law_id_under(&MOTION_SEMANTICS_ID)
     }
 
-    fn law_id_under(&self, semantics: &[u8; 32]) -> [u8; 32] {
+    /// Whether the law sets a channel the first motion semantics did not have (a colour
+    /// channel); such a law cannot have been written under an earlier semantics
+    #[must_use]
+    pub fn sets_colour(&self) -> bool {
+        self.channels
+            .iter()
+            .any(|(slot, _)| *slot >= SHAPE_CHANNELS)
+    }
+
+    /// The identifier of the law as it was computed under `semantics` (a reference written
+    /// under one of [`PREVIOUS_MOTION_SEMANTICS_IDS`] names the law by this)
+    #[must_use]
+    pub fn law_id_under(&self, semantics: &[u8; 32]) -> [u8; 32] {
         let mut h = LawIdHasher::new(MOTION_LAW_KIND, semantics)
             .str(&self.name)
             .u64(self.params.len() as u64);
@@ -674,7 +733,16 @@ impl BoundMotion<'_> {
                 3 => out.rotate = f,
                 4 => out.dilate = f,
                 5 => out.alpha = f.clamp(0.0, 1.0),
-                _ => out.luminance = f.clamp(0.0, 1.0),
+                6 => out.luminance = f.clamp(0.0, 1.0),
+                // `rem_euclid` of an f32 by 1 can round up to exactly 1 for a tiny negative
+                // value; that is the same turn as 0
+                7 => {
+                    let turn = f.rem_euclid(1.0);
+                    out.hue = if turn < 1.0 { turn } else { 0.0 };
+                }
+                8 => out.saturation = f.clamp(0.0, 1.0),
+                9 => out.lightness = f.clamp(0.0, 1.0),
+                _ => out.glow = f.clamp(0.0, 1.0),
             }
         }
         if out.scale <= 0.0 {
@@ -702,6 +770,18 @@ channel alpha = 2 * phase - 0.5
 channel luminance = exp(-phase) * 1.5 - 0.25
 ";
 
+/// The law the colour pin samples: every colour channel, the wrap of `hue` on both sides and
+/// the clamps of the others reached
+pub const MOTION_COLOUR_PROBE_LAW: &str = "law motion_colour_probe
+kind motion
+period 1000
+stagger 125
+channel hue = 3 * phase - 1.5 + i * 1e-9 - 1e-30
+channel saturation = 2 * phase - 0.5
+channel lightness = 1.25 - 1.5 * phase
+channel glow = sin(2 * pi * phase) * 1.2
+";
+
 /// The measured value of every pin of [`MOTION_SEMANTICS_PINS`]
 ///
 /// # Panics
@@ -722,7 +802,9 @@ pub fn motion_semantics_fingerprints() -> Vec<(&'static str, [u8; 32])> {
                 match bound.sample(t_ms, i, 4) {
                     Ok(c) => {
                         h.update([1]);
-                        for b in c.to_bits() {
+                        // the shape and brightness channels only: this pin measures what it
+                        // measured before the colour channels existed
+                        for b in &c.to_bits()[..SHAPE_CHANNELS] {
                             h.update(b.to_le_bytes());
                         }
                     }
@@ -740,7 +822,50 @@ pub fn motion_semantics_fingerprints() -> Vec<(&'static str, [u8; 32])> {
             MOTION_SEMANTICS_PINS[1].0,
             crate::research_law::expression_functions_fingerprint(),
         ),
+        (MOTION_SEMANTICS_PINS[2].0, colour_fingerprint()),
     ]
+}
+
+fn colour_fingerprint() -> [u8; 32] {
+    use sha2::{Digest as _, Sha256};
+    let mut h = Sha256::new();
+    // a probe that does not read, bind or sample hashes its error (the oracle checks it does)
+    let law = match MotionLaw::from_file(MOTION_COLOUR_PROBE_LAW) {
+        Ok(l) => l,
+        Err(e) => {
+            h.update(e.to_string().as_bytes());
+            return h.finalize().into();
+        }
+    };
+    let bound = match law.bind(&[]) {
+        Ok(b) => b,
+        Err(e) => {
+            h.update(e.to_string().as_bytes());
+            return h.finalize().into();
+        }
+    };
+    for t_ms in [0, 1, 125, 166, 167, 333, 500, 501, 666, 667, 833, 999, 1000] {
+        for i in 0..4 {
+            match bound.sample(t_ms, i, 4) {
+                Ok(c) => {
+                    for b in c.to_bits() {
+                        h.update(b.to_le_bytes());
+                    }
+                }
+                Err(e) => {
+                    h.update([0]);
+                    h.update(e.to_string().as_bytes());
+                }
+            }
+        }
+    }
+    h.finalize().into()
+}
+
+/// Whether `id` is [`MOTION_SEMANTICS_ID`] or one of [`PREVIOUS_MOTION_SEMANTICS_IDS`]
+#[must_use]
+pub fn is_known_motion_semantics(id: &[u8; 32]) -> bool {
+    *id == MOTION_SEMANTICS_ID || PREVIOUS_MOTION_SEMANTICS_IDS.contains(id)
 }
 
 /// The fold of the measured pins (what [`MOTION_SEMANTICS_ID`] must equal)

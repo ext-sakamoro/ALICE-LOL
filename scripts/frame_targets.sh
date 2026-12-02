@@ -11,7 +11,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root="$PWD"
-want=6
+want=10
 mode="${1:-all}"
 
 require_all_passed() { # <label> <test output file>

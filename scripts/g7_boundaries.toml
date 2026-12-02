@@ -625,6 +625,16 @@ class = "local"
 reason = "the text is a parameter name, looked up among the names this law declares (an unknown or repeated one is an error); the values are Rust f64, range-checked against the declaration"
 
 [[entry]]
+path = "alice_lol::motion_law::MotionLaw::law_id_under"
+class = "local"
+reason = "the bytes are a 32-byte semantics identifier this crate defines (MOTION_SEMANTICS_ID or one of PREVIOUS_MOTION_SEMANTICS_IDS) and are only hashed into the law's identifier; nothing is parsed from them"
+
+[[entry]]
+path = "alice_lol::motion_law::is_known_motion_semantics"
+class = "local"
+reason = "the bytes are compared for equality with this crate's own motion semantics identifiers; nothing is parsed from them"
+
+[[entry]]
 path = "alice_lol::world_law::WorldLaw::from_file"
 class = "authoring"
 reason = "reads world law text a person or a model writes; the law's identifier (kind tag, WORLD_SEMANTICS_ID, the declared parameters and expressions) is computed from the meaning, not the spelling"
