@@ -44,7 +44,7 @@ alice-llm = { git = "https://github.com/ext-sakamoro/ALICE-LLM", branch = "main"
 # FilamentDb / fillet_stress / beam_stress / layer_adhesion / thermal_stress
 # access to stdlib::hardsurface primitives so material-backed stress checks
 # can replace hardcoded const fallbacks
-alice-physics = { git = "https://github.com/ext-sakamoro/ALICE-Physics", branch = "main", version = "4", default-features = false, features = ["std"], optional = true }
+alice-physics = { git = "https://github.com/ext-sakamoro/ALICE-Physics", branch = "main", version = ">=4, <6", default-features = false, features = ["std"], optional = true }
 
 [dev-dependencies]
 # tests/transpiler_naga_validate.rs: corpus 全構文の WGSL / GLSL を naga で parse + validate
