@@ -59,6 +59,9 @@ print(next((x["udid"] for k, v in d.items() if "iOS" in k for x in v if "iPhone"
   xcrun simctl boot "$udid" 2>/dev/null || true
   out="$(mktemp)"
   local status=0
+  # the binary runs without cargo, so print cargo's line for it: a log reader pairs each test
+  # binary's "running N tests" block with the "Running" line before it
+  echo "     Running tests/motion_frame_oracle.rs (${bin#"${root}"/})"
   xcrun simctl spawn "$udid" "$bin" --test-threads=1 --nocapture >"$out" 2>&1 || status=$?
   xcrun simctl shutdown "$udid" 2>/dev/null || true
   cat "$out"

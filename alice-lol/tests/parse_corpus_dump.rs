@@ -5,7 +5,8 @@
 //! a change of the corpus text itself (a construct renamed) cannot be compared to the recorded
 //! state through them. This dump is that comparison: written before and after such a change, the
 //! two files must be equal once the old names are put back into the new one (the reading did not
-//! change, only the names). Ignored: it runs only when asked, with the variable set.
+//! change, only the names). Without the variable it builds the same dump and checks that every text
+//! has its four results, but writes nothing, so every test run executes it.
 
 use std::fmt::Write as _;
 
@@ -19,9 +20,7 @@ fn err(e: &ParseError) -> String {
 }
 
 #[test]
-#[ignore = "writes a file; run with LOL_CORPUS_DUMP=<path> and --ignored"]
 fn dump_the_frozen_corpus_results() {
-    let path = std::env::var("LOL_CORPUS_DUMP").expect("LOL_CORPUS_DUMP names the output file");
     let mut out = String::new();
     for text in CORPUS {
         let mut line = |entry: &str, result: String| {
@@ -55,5 +54,7 @@ fn dump_the_frozen_corpus_results() {
         out.lines().count() >= CORPUS.len() * 4,
         "every text has its four parse results"
     );
-    std::fs::write(&path, out).expect("the dump is written");
+    if let Some(path) = std::env::var_os("LOL_CORPUS_DUMP") {
+        std::fs::write(&path, out).expect("the dump is written");
+    }
 }
