@@ -41,6 +41,12 @@ EXEMPT = {
     ("scripts/test_id_move_check.py",
      'lib = subprocess.run(["git", "-C", str(d), "show", "v0.3.0:src/lib.rs"], check=True,'):
         "d is a repository the test creates in a temporary directory, with its own v0.3.0 tag",
+    ("scripts/test_id_move_check.py",
+     'manifest = subprocess.run(["git", "-C", str(d), "show", "v1.0.0:Cargo.toml"], check=True,'):
+        "d is a repository the test creates in a temporary directory, with its own v1.0.0 tag",
+    ("scripts/test_id_move_check.py",
+     'lib = subprocess.run(["git", "-C", str(d), "show", "v1.0.0:src/lib.rs"], check=True,'):
+        "d is a repository the test creates in a temporary directory, with its own v1.0.0 tag",
     ("scripts/test_shared_files.py",
      'data = subprocess.run(["git", "-C", str(law), "show", "pinned:conformance/shared-files.toml"], check=True,'):
         "law is a repository the test creates and fills by fetching ALICE-Law at the pinned revision; it reads that commit, not this repository's history",
