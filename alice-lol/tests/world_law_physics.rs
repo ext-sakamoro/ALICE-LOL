@@ -211,8 +211,9 @@ fn rebound_apex(bounce: &str) -> f64 {
         damping_rate: Fix128::ZERO,
         ..PhysicsConfig::default()
     });
+    // never sleeps within the run: the idle time needed to sleep is 2^32 - 1 seconds
     w.set_sleep_config(SleepConfig {
-        frames_to_sleep: u32::MAX,
+        time_to_sleep: Fix128::from_int(i64::from(u32::MAX)),
         ..SleepConfig::default()
     });
     let r = Fix128::from_int(1000);
@@ -231,13 +232,30 @@ fn rebound_apex(bounce: &str) -> f64 {
     );
     w.set_body_material(ball, id);
     let dt = fix(1, 60);
-    let mut heights = Vec::with_capacity(180);
+    // (height, vertical velocity) at each frame end
+    let mut frames = Vec::with_capacity(180);
     for _ in 0..180 {
         w.step(dt);
-        heights.push(w.bodies[ball].position.y.to_f64() - 0.5);
+        let body = &w.bodies[ball];
+        frames.push((body.position.y.to_f64() - 0.5, body.velocity.y.to_f64()));
     }
-    let hit = heights.iter().position(|y| *y < 1e-2).expect("it landed");
-    heights[hit..].iter().copied().fold(f64::MIN, f64::max)
+    // the landing is where the velocity first turns upward: the contact is resolved inside the
+    // frame, so the lowest frame-end height before the rise can sit centimetres above the ground,
+    // and a height threshold would match a later landing
+    let up = frames
+        .iter()
+        .position(|&(_, vy)| vy > 0.0)
+        .expect("it bounced");
+    // the rise ends in the first frame that ends falling again; the apex can fall inside it
+    let down = up
+        + frames[up..]
+            .iter()
+            .position(|&(_, vy)| vy < 0.0)
+            .expect("it came down");
+    frames[up..=down]
+        .iter()
+        .map(|&(y, _)| y)
+        .fold(f64::MIN, f64::max)
 }
 
 /// `describe` says a body dropped from 1 m comes back up `e^2` m, and the engine agrees within the
