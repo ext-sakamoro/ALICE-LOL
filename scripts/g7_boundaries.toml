@@ -630,6 +630,11 @@ class = "local"
 reason = "the bytes are a 32-byte semantics identifier this crate defines (MOTION_SEMANTICS_ID or one of PREVIOUS_MOTION_SEMANTICS_IDS) and are only hashed into the law's identifier; nothing is parsed from them"
 
 [[entry]]
+path = "alice_lol::motion_law::bundled_motion_law"
+class = "local"
+reason = "the text is a law name, matched whole against the names of the motion laws bundled with this crate (no match is None); nothing is parsed from it and the returned law text is read through MotionLaw::from_file"
+
+[[entry]]
 path = "alice_lol::motion_law::is_known_motion_semantics"
 class = "local"
 reason = "the bytes are compared for equality with this crate's own motion semantics identifiers; nothing is parsed from them"

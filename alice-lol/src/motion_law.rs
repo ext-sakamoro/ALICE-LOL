@@ -752,6 +752,26 @@ impl BoundMotion<'_> {
     }
 }
 
+/// The motion laws kept with this crate in `laws/motion/`, as `(law name, law text)`
+///
+/// One entry per `.law` file there, in file-name order; the name is the file name without
+/// `.law`, and it is also the law's `law` line.
+///
+/// A renderer that draws one of these laws reads it from here rather than keeping a copy, so
+/// the text it draws and the text this crate's oracles pin are the same bytes.
+pub const BUNDLED_MOTION_LAWS: &[(&str, &str)] =
+    &[("heartbeat", include_str!("../laws/motion/heartbeat.law"))];
+
+/// The text of the bundled motion law named `name` (see [`BUNDLED_MOTION_LAWS`]), or `None`
+/// when no bundled law has that name
+#[must_use]
+pub fn bundled_motion_law(name: &str) -> Option<&'static str> {
+    BUNDLED_MOTION_LAWS
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, text)| *text)
+}
+
 /// The law the first motion pin samples: every time name, a parameter, a stagger and every
 /// channel, with the clamps and a rounding of the period reached
 pub const MOTION_PROBE_LAW: &str = "law motion_probe

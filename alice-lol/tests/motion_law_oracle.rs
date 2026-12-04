@@ -240,7 +240,7 @@ fn the_motion_semantics_are_their_own_and_measured() {
 #[test]
 fn the_heartbeat_law_swells_twice_per_beat() {
     let text = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../laws/motion/heartbeat.law"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("laws/motion/heartbeat.law"),
     )
     .unwrap();
     let law = MotionLaw::from_file(&text).unwrap();

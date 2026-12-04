@@ -8,6 +8,9 @@
 //! motion_check --semantics                                           # the measured pins against the built-in ones
 //! ```
 //!
+//! `<law file>` may also be `bundled:<name>`, a motion law kept with the crate
+//! (`alice_lol::motion_law::BUNDLED_MOTION_LAWS`), e.g. `bundled:heartbeat`.
+//!
 //! Exit status: 0 read / matched, 1 refused / differs, 2 usage or I/O error.
 
 use std::process::ExitCode;
@@ -21,8 +24,8 @@ use alice_lol::motion_frame::{
     FRAME_SEMANTICS_ID,
 };
 use alice_lol::motion_law::{
-    measured_motion_semantics_id, motion_semantics_fingerprints, MotionLaw, CHANNELS,
-    MOTION_SEMANTICS_ID, MOTION_SEMANTICS_PINS,
+    bundled_motion_law, measured_motion_semantics_id, motion_semantics_fingerprints, MotionLaw,
+    CHANNELS, MOTION_SEMANTICS_ID, MOTION_SEMANTICS_PINS,
 };
 
 fn hex(b: &[u8]) -> String {
@@ -31,6 +34,19 @@ fn hex(b: &[u8]) -> String {
         let _ = write!(s, "{x:02x}");
         s
     })
+}
+
+/// The text of a law argument: `bundled:<name>` is the motion law of that name kept with the
+/// crate, anything else is a file path
+fn law_text(path: &str) -> Result<String, String> {
+    path.strip_prefix("bundled:").map_or_else(
+        || std::fs::read_to_string(path).map_err(|e| e.to_string()),
+        |name| {
+            bundled_motion_law(name)
+                .map(str::to_owned)
+                .ok_or_else(|| format!("no bundled motion law named {name}"))
+        },
+    )
 }
 
 fn semantics() -> ExitCode {
@@ -113,7 +129,7 @@ fn main() -> ExitCode {
             return usage();
         }
     }
-    let text = match std::fs::read_to_string(path) {
+    let text = match law_text(path) {
         Ok(t) => t,
         Err(e) => {
             eprintln!("{path}: {e}");
@@ -181,9 +197,7 @@ fn reference(path: &str, rest: &[String]) -> ExitCode {
         };
         params.push((k.to_owned(), v));
     }
-    let law = match std::fs::read_to_string(path)
-        .map_err(|e| e.to_string())
-        .and_then(|t| MotionLaw::from_file(&t).map_err(|e| e.to_string()))
+    let law = match law_text(path).and_then(|t| MotionLaw::from_file(&t).map_err(|e| e.to_string()))
     {
         Ok(l) => l,
         Err(e) => {
@@ -235,9 +249,7 @@ fn frames(path: &str, rest: &[String]) -> ExitCode {
             return usage();
         }
     }
-    let law = match std::fs::read_to_string(path)
-        .map_err(|e| e.to_string())
-        .and_then(|t| MotionLaw::from_file(&t).map_err(|e| e.to_string()))
+    let law = match law_text(path).and_then(|t| MotionLaw::from_file(&t).map_err(|e| e.to_string()))
     {
         Ok(l) => l,
         Err(e) => {
@@ -292,7 +304,7 @@ fn flash(path: &str, rest: &[String]) -> ExitCode {
         };
         given.extend([(k.to_owned(), v)]);
     }
-    let read = |p: &str| std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"));
+    let read = |p: &str| law_text(p).map_err(|e| format!("{p}: {e}"));
     let law = match read(path).and_then(|t| MotionLaw::from_file(&t).map_err(|e| e.to_string())) {
         Ok(l) => l,
         Err(e) => {

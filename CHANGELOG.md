@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- 同梱の動きの Law を読む口: `motion_law::BUNDLED_MOTION_LAWS` (`(名前, 本文)` の一覧) と `motion_law::bundled_motion_law(name)` 描画側は写しを持たずにここから読む `examples/motion_check.rs` は law file の代わりに `bundled:<名前>` を受ける 試験 `tests/motion_law_bundled_oracle.rs` は `alice-lol/laws/motion/` の全 `.law` が同じ byte で export され、読めて、file 名が law 名で、識別子が記録どおりであることを見る (file が 0 件なら fail)
 - 動きの Law に色と光の channel を足した: `hue` (回転数、1 で一周、`[0, 1)` に折り返す)、`saturation`、`lightness`、`glow` (いずれも `[0, 1]` に clamp) 色は HSL で、既定 (`lightness` 1) は色相によらず白なので、色の channel を書かない Law は今までどおり白で描かれる `glow` は形のすぐ外 (1/8 em) に Law の色で出る光の輪 `MotionLaw::sets_colour` と `MotionLaw::law_id_under` を公開した
 - `motion_frame` の参照 frame を 1 pixel 4 byte (赤・緑・青・alpha、premultiplied) にした glyph は読む順に重ね、後の glyph が上 (`out = glyph + out * (1 - a)`) `hsl_to_rgb`、`GLOW_RADIUS_EM`、`CHANNELS_PER_PIXEL` を公開した `frame_luminance` は赤・緑・青を `2126 : 7152 : 722` (Rec. 709) で重み付けした平均 (灰色の pixel は従来と同じ値) 試験は 10 件 (色・光の輪・重ね順・輝度の重み) で、native / wasm32-wasip1 / iOS simulator の 3 つで同じ hash を確かめる
 - `PREVIOUS_MOTION_SEMANTICS_IDS`: 色の channel を足す前の動きの意味 `dfcf2c6c` は、今の pin の最初の 2 つが同じ値を測るので再現する その意味で書かれた参照 (`LawRef`) は、色の channel を使わない Law に限って今も解決する (Law の識別子はその意味の下で計算し直す) 試験 `a_reference_under_the_semantics_before_colour_still_resolves`
@@ -98,6 +99,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - `alice-physics` の要求を `>=4, <6` に広げた (alice-lol と alice-world-auditor) 追跡する Cargo.lock は 4.0.0 のまま (073170fa)、lock を作り直すと 5.0.0 を取る 休止の試験は frame 数の項目 (`frames_to_sleep`) から時間の項目 (`time_to_sleep`) に移り、反発の試験は着地を速度の符号で探す (接触は frame の内側で解けるので、高さの閾値では 2 回目以降の着地を読んでいた、期待値 e² は変えない)
+- `laws/motion/` を `alice-lol/laws/motion/` に移した crate の package に入る場所に置き、同梱の Law を `include_str!` で読むため Law の本文と識別子は変わらない (`heartbeat` は 3d34f21e のまま)
 - 試験: `tests/parse_corpus_dump.rs` の ignore を外した `LOL_CORPUS_DUMP` が無い時は同じ dump を組み立てて 1 文に 4 つの結果があることだけを確かめ、file は書かない (どの test の実行でも走る) `scripts/frame_targets.sh` は iOS simulator で直接走らせる試験 binary の前に cargo と同じ `Running` の行を出す (log の各 `running N tests` の塊を binary と対にできるように)
 - 依存: alice-sign を 0.3 (main 8103766) に上げた (feature `crypto-calls` が使うのは HMAC-SHA256 と定数時間の比較だけで、bytes は同じ) 共有 file の pin を ALICE-Law c3adddd へ進め、`scripts/check_pipe_grep_q.py` とその試験は名前を bytes で受けて file system の符号化で復号する版になった lock の sha2 を 0.11.3 に上げた (0.11.2 は取り下げられた版)
 - CI: `scripts/preflight.sh` を今の生成器で作り直し、生成器が導けない検査 (ALICE-Law の G11 self-check、release IR の fma 検査、公開文の検査、path 依存の分類) を `scripts/preflight.local.sh` に置いた 各 feature の `cargo test | tee` の log を読む step は、その leg の `cargo test` の直後に並ぶ

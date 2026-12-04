@@ -21,7 +21,7 @@ fn file(rel: &str) -> String {
 }
 
 fn heartbeat() -> MotionLaw {
-    MotionLaw::from_file(&file("laws/motion/heartbeat.law")).unwrap()
+    MotionLaw::from_file(&file("alice-lol/laws/motion/heartbeat.law")).unwrap()
 }
 
 fn layout() -> Layout {
@@ -200,7 +200,7 @@ fn a_reference_from_another_build_or_law_is_refused_naming_both() {
     );
 
     let other_law = MotionLaw::from_file(
-        &file("laws/motion/heartbeat.law").replace("stagger 40", "stagger 41"),
+        &file("alice-lol/laws/motion/heartbeat.law").replace("stagger 40", "stagger 41"),
     )
     .unwrap();
     let e = r.resolve_motion(&other_law).unwrap_err();
@@ -360,7 +360,7 @@ fn a_reference_under_the_semantics_before_colour_still_resolves() {
     ));
     // a law with a colour channel did not exist under the earlier semantics
     let coloured = MotionLaw::from_file(
-        &file("laws/motion/heartbeat.law")
+        &file("alice-lol/laws/motion/heartbeat.law")
             .replace("channel luminance", "channel hue = 0.9\nchannel luminance"),
     )
     .unwrap();

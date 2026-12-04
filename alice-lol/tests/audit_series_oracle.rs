@@ -214,7 +214,7 @@ fn judge(series: &[f64]) -> Verdict {
 #[test]
 fn the_flash_law_passes_a_heartbeat_and_breaks_a_strobe() {
     let word = probe_word();
-    let heartbeat = MotionLaw::from_file(&file("laws/motion/heartbeat.law")).unwrap();
+    let heartbeat = MotionLaw::from_file(&file("alice-lol/laws/motion/heartbeat.law")).unwrap();
     let b = heartbeat.bind(&[("bpm", 180.0), ("depth", 0.2)]).unwrap();
     let series = luminance_series(&word, &b, 0, 120, 60).unwrap();
     assert_eq!(series.len(), 120);

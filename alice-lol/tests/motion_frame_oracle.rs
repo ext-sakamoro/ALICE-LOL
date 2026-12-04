@@ -264,7 +264,7 @@ fn frames_that_cannot_be_drawn_say_why() {
 #[test]
 fn the_heartbeat_frames_are_the_recorded_ones() {
     let text = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../laws/motion/heartbeat.law"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("laws/motion/heartbeat.law"),
     )
     .unwrap();
     let law = MotionLaw::from_file(&text).unwrap();
