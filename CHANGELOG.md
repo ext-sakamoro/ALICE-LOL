@@ -97,6 +97,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 監査 Law の項 `includes <key> <value>...`: 実測の組 (文字列の list) が列挙した値をすべて含むこと (他の値があってもよい) を求める 例: lint の設定が少なくともこれらの method を禁じる `expect` と同じ主張の段で file の順に見て、key が測られていなければ `Undecided`、値が 1 つでも欠ければ `Breaks` (subject は key、実測は欠けた値) 順序と重複は両側で無視し、値は文字列として比べる `Clause::Includes` / 文法の `lawincludes` / `law_id` の新しい項の種類 (既存の Law の識別子は変わらない) / 適合の仕様 `conformance/TASK.md` / 参照実装と corpus 生成器 / probe 6 件 / 適合の corpus の Law `laws/spike/lint_bans_include.law` (corpus は 392 → 411 vector) / 「includes を集合の一致として読む」誤りが失敗する control (`REF_BUG=16`) 試験 `alice-lol/tests/audit_law_includes.rs` (実装の前に赤を確かめた)、文法と `parse_law` の一致 (`alice-lol/tests/lol_gbnf_test.rs`)
 
 ### Changed
+- `alice-physics` の要求を `>=4, <6` に広げた (alice-lol と alice-world-auditor) 追跡する Cargo.lock は 4.0.0 のまま (073170fa)、lock を作り直すと 5.0.0 を取る 休止の試験は frame 数の項目 (`frames_to_sleep`) から時間の項目 (`time_to_sleep`) に移り、反発の試験は着地を速度の符号で探す (接触は frame の内側で解けるので、高さの閾値では 2 回目以降の着地を読んでいた、期待値 e² は変えない)
 - 試験: `tests/parse_corpus_dump.rs` の ignore を外した `LOL_CORPUS_DUMP` が無い時は同じ dump を組み立てて 1 文に 4 つの結果があることだけを確かめ、file は書かない (どの test の実行でも走る) `scripts/frame_targets.sh` は iOS simulator で直接走らせる試験 binary の前に cargo と同じ `Running` の行を出す (log の各 `running N tests` の塊を binary と対にできるように)
 - 依存: alice-sign を 0.3 (main 8103766) に上げた (feature `crypto-calls` が使うのは HMAC-SHA256 と定数時間の比較だけで、bytes は同じ) 共有 file の pin を ALICE-Law c3adddd へ進め、`scripts/check_pipe_grep_q.py` とその試験は名前を bytes で受けて file system の符号化で復号する版になった lock の sha2 を 0.11.3 に上げた (0.11.2 は取り下げられた版)
 - CI: `scripts/preflight.sh` を今の生成器で作り直し、生成器が導けない検査 (ALICE-Law の G11 self-check、release IR の fma 検査、公開文の検査、path 依存の分類) を `scripts/preflight.local.sh` に置いた 各 feature の `cargo test | tee` の log を読む step は、その leg の `cargo test` の直後に並ぶ
@@ -191,6 +192,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `print_export` からの alice-sdf の `export_stl` / `export_stl_ascii` / `export_3mf` / `export_fbx` の再公開 (破壊的変更) これらは LOL の producer の識別子を書かない (ALICE-Law G8) LOL の書き出しは `node_to_stl` / `node_to_3mf` / `node_to_fbx` (と `lol_to_*`) を使う alice-sdf の形のまま書きたい時は alice-sdf から直接使う 戻らないことを compile_fail の試験 `unstamped_writers_are_not_reexported` が固定する
 
 ### Fixed
+- 取り下げられた `pin-project-lite` 0.2.17 を 0.2.19 に上げた (root・fuzz・clippy-lib-canary の lock)
 - `filament_spool_holder` の peg が base から浮いた別の塊になっていた: peg の高さを `base_thickness` (base が z = 0 から始まる前提) から測っていたが、base の `rounded_box` は原点中心 (z ∈ [-t/2, t/2]) なので、1kg 版 (base 5 mm) の peg は base の上面の 2.0 mm 上から始まっていた (`rounded_box` を外寸にした変更の前は base が角丸 3 mm だけ太って重なっていた) peg の底を base の上面から `SPOOL_PEG_OVERLAP` (0.5 mm) だけ base の中に下ろした 試験: peg の軸の上が base の底から peg の上端まで途切れず material で両端の外は air (1kg 200/68/52 と 250g 125/45/30、閉形式)、peg の軸を通る断面が 1 つの塊 peg の高さを元の式に戻すと両方の試験が落ちる
 - template の形の継ぎ目と膜を直した (印刷する大きさで、面が接するだけの継ぎ目と厚み 0 の膜は、印刷する部品すべてで 0 件): 面と面が接するだけで止まっていた部品を相手の中まで延ばし、口を板の面でちょうど止めていた切り取りを面の外まで延ばした 部品ごと:
   - `pen_cup`: どの大きさでも口が厚み 0 の膜で閉じていた (場の内外判定と隙間の測定が口を面と読んだ) 口を開けた 底と壁は不変
