@@ -131,7 +131,7 @@ jobs:
       # pinned: newer releases raise their own required rustc version, so the pin
       # moves together with rust-toolchain.toml
       - name: Install cargo-semver-checks
-        uses: taiki-e/install-action@ab6895351a88b908e96a4697860d4ffea5e57dbe # v2.87.27
+        uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         with:
           tool: cargo-semver-checks@0.50.0
           fallback: none
