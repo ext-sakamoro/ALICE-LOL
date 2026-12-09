@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "alice-det-math"
 version = "0.6.1"
-source = "git+https://github.com/ext-sakamoro/ALICE-DetMath?branch=main#313049a2a379d076c5e15d184e04fd865d2f90b9"
+source = "git+https://github.com/ext-sakamoro/ALICE-DetMath?branch=main#53f43408b7d8ec4a9c527f1d8de08a2b478ed2b4"
 dependencies = [
  "bytemuck",
  "wide",

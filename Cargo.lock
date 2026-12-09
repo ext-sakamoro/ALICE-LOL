@@ -22,7 +22,7 @@ dependencies = [
 [[package]]
 name = "alice-det-math"
 version = "0.6.1"
-source = "git+https://github.com/ext-sakamoro/ALICE-DetMath?branch=main#313049a2a379d076c5e15d184e04fd865d2f90b9"
+source = "git+https://github.com/ext-sakamoro/ALICE-DetMath?branch=main#53f43408b7d8ec4a9c527f1d8de08a2b478ed2b4"
 dependencies = [
  "bytemuck",
  "wide",
@@ -98,16 +98,16 @@ dependencies = [
 
 [[package]]
 name = "alice-physics"
-version = "4.0.0"
-source = "git+https://github.com/ext-sakamoro/ALICE-Physics?branch=main#073170faf507ccd74a60de8dec2582f01bc8b048"
+version = "5.0.0"
+source = "git+https://github.com/ext-sakamoro/ALICE-Physics?branch=main#f5d93c14f8e946092f674683095c4a100cffa573"
 dependencies = [
  "alice-physics-core",
 ]
 
 [[package]]
 name = "alice-physics-core"
-version = "4.0.0"
-source = "git+https://github.com/ext-sakamoro/ALICE-Physics?branch=main#073170faf507ccd74a60de8dec2582f01bc8b048"
+version = "5.0.0"
+source = "git+https://github.com/ext-sakamoro/ALICE-Physics?branch=main#f5d93c14f8e946092f674683095c4a100cffa573"
 dependencies = [
  "alice-det-math",
  "sha2 0.10.9",
