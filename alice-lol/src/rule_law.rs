@@ -3024,8 +3024,12 @@ fn money_op(lhs: Value, rhs: Value, plus: bool) -> Result<Value, Stop> {
 /// rejects the request (never wraps or clamps); the operands are within the range, so the i64
 /// sum cannot overflow
 fn int_op(lhs: Value, rhs: Value, plus: bool) -> Result<Value, Stop> {
+    // the reader types both operands as integers or times; a value of another kind is refused
+    // as a request, not a panic
     let (Value::Int(a), Value::Int(b)) = (lhs, rhs) else {
-        unreachable!("typed: integers or times")
+        return Err(Stop::Rejected(
+            "`+` or `-` on a value that is not an integer or a time".to_owned(),
+        ));
     };
     let v = if plus { a + b } else { a - b };
     if v.abs() > MAX_INTEGER {
