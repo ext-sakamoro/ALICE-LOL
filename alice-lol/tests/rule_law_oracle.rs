@@ -1835,6 +1835,10 @@ fn without_arithmetic_the_composed_semantics_is_every_recorded_constant() {
 #[test]
 fn the_arithmetic_semantics_are_their_own_and_measured() {
     use alice_lol::rule_law::{arithmetic_semantics_fingerprints, ARITHMETIC_SEMANTICS_PINS};
+    // an unrecorded (all-zero) pin never passes
+    for (name, pin) in ARITHMETIC_SEMANTICS_PINS {
+        assert_ne!(*pin, [0u8; 32], "{name}: the pin is not recorded");
+    }
     let measured = arithmetic_semantics_fingerprints();
     assert_eq!(measured.len(), ARITHMETIC_SEMANTICS_PINS.len());
     for ((name, got), (pin_name, pin)) in measured.iter().zip(ARITHMETIC_SEMANTICS_PINS) {
@@ -1926,4 +1930,32 @@ fn a_machine_has_no_arithmetic() {
         refused += 1;
     }
     assert_eq!(refused, 3);
+}
+
+/// The probe the arithmetic pin measures is the text of conformance/TASK.md "The measured
+/// arithmetic semantics" (its law block and its request block), so the reference implementation,
+/// which reads it from there, measures the same requests
+#[test]
+fn the_arithmetic_probe_is_the_text_of_the_task() {
+    use alice_lol::rule_law::{ARITHMETIC_PROBE_LAW, ARITHMETIC_PROBE_REQUESTS};
+    let task = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../conformance/TASK.md"
+    ))
+    .expect("conformance/TASK.md");
+    let sec = task
+        .split_once("### The measured arithmetic semantics\n")
+        .expect("the section")
+        .1;
+    let sec = sec.split("\n### ").next().unwrap_or(sec);
+    let blocks: Vec<&str> = sec
+        .split("```text\n")
+        .skip(1)
+        .map(|b| b.split("```").next().unwrap_or(""))
+        .collect();
+    assert_eq!(blocks.len(), 2, "a law block and a request block");
+    assert_eq!(blocks[0], ARITHMETIC_PROBE_LAW);
+    let requests: Vec<&str> = blocks[1].lines().collect();
+    assert_eq!(requests, ARITHMETIC_PROBE_REQUESTS);
+    assert!(requests.len() >= 9, "compared {} requests", requests.len());
 }

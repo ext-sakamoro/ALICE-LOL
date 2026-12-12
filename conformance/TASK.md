@@ -423,6 +423,46 @@ A rule law may be one edition of a rule set (a domain such as `legal` or `tax`):
 
 The five lines do not change the answer to a request: a rule law answers as the same file without them. They are part of the law's identity (an edition with another period or another predecessor is another law).
 
+### The measured arithmetic semantics
+
+The semantics of arithmetic (above) is measured: it is the SHA-256 of the answers of the law below to the requests below, so that two readers that answer them alike compute the same value. Each request's inputs are one line of the second block, and its answer is written as one line of the program contract with nothing left to the writer: `{"outputs": {"valid": true, "failed": null}}` or `{"outputs": {"valid": false, "failed": "<label>"}}` (the keys in that order, `, ` between two members and `: ` after a key, JSON `true`, `false` and `null`, a text between `"` with `"` and `\` preceded by `\` and a character below U+0020 written `\u` and four lower-case hex digits), and a rejection is written `{"rejected": ""}` (its reason is not compared, so it is not measured). The measured text is, for each request in order, the request line, ` -> `, the answer line and a line feed.
+
+```text
+kind predicate
+x-input a integer
+x-input b integer
+x-input t time
+x-input u time
+x-input s integer
+x-input d integer
+x-input tp time
+x-input tm time
+x-input sp integer
+x-input h integer
+require sum: a + b == s
+require diff: a - b == d
+require time_plus: t + a == tp
+require plus_time: a + t == tp
+require time_minus: t - a == tm
+require span: t - u == sp
+require halved: half(a) == h
+example {"a": 3, "b": 4, "s": 7, "d": -1, "t": 100, "u": 105, "tp": 103, "tm": 97, "sp": -5, "h": 1}
+```
+
+```text
+{"a": 3, "b": 4, "s": 7, "d": -1, "t": 100, "u": 105, "tp": 103, "tm": 97, "sp": -5, "h": 1}
+{"a": -7, "b": 2, "s": -5, "d": -9, "t": 10, "u": 17, "tp": 3, "tm": 17, "sp": -7, "h": -4}
+{"a": 3, "b": 4, "s": 8, "d": -1, "t": 100, "u": 105, "tp": 103, "tm": 97, "sp": -5, "h": 1}
+{"a": 9007199254740991, "b": 1, "s": 0, "d": 0, "t": 0, "u": 0, "tp": 0, "tm": 0, "sp": 0, "h": 0}
+{"a": -9007199254740991, "b": 1, "s": -9007199254740990, "d": 0, "t": 0, "u": 0, "tp": 0, "tm": 0, "sp": 0, "h": 0}
+{"a": 1, "b": 0, "s": 1, "d": 1, "t": 9007199254740991, "u": 0, "tp": 0, "tm": 0, "sp": 0, "h": 0}
+{"a": 1, "b": 0, "s": 1, "d": 1, "t": -9007199254740991, "u": 0, "tp": -9007199254740990, "tm": 0, "sp": 0, "h": 0}
+{"a": 0, "b": 0, "s": 0, "d": 0, "t": 9007199254740991, "u": -1, "tp": 9007199254740991, "tm": 9007199254740991, "sp": 0, "h": 0}
+{"a": 0, "b": 0, "s": 0, "d": 0, "t": -9007199254740991, "u": 1, "tp": -9007199254740991, "tm": -9007199254740991, "sp": 0, "h": 0}
+```
+
+The requests pin, in order: every operator on values that hold (`+` and `-` on integers, `+` of a time and an integer in both orders, a time less an integer, the seconds between two times, `half` of an odd number); the same with `a` = -7, where `half` rounds toward minus infinity to -4; a wrong sum, which fails at its label; a sum above 2^53 - 1 and a difference below -(2^53 - 1), each rejected; a time moved above and below the range, each rejected; and the seconds between two times above and below the range, each rejected.
+
 ### A later edition written as a delta
 
 The first edition of a domain is a full rule law file. A later edition may be a **delta** (a file ending in `.delta`): the five header lines and operations on the edition it supersedes, and no `kind` line. The edition is the **resolved text** below, read as a rule law file; its identifier is that of the resolved text, and it answers as the resolved text does.

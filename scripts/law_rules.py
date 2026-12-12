@@ -1711,6 +1711,56 @@ def law_id(law: dict, semantics: dict[str, bytes]) -> bytes:
 
 # ------------------------------------------------------------------ answering
 
+def _wire_text(t: str) -> str:
+    out = ['"']
+    for c in t:
+        if c in '"\\':
+            out.append("\\" + c)
+        elif ord(c) < 0x20:
+            out.append(f"\\u{ord(c):04x}")
+        else:
+            out.append(c)
+    return "".join(out) + '"'
+
+
+def _wire_json(v) -> str:
+    if v is None:
+        return "null"
+    if v is True:
+        return "true"
+    if v is False:
+        return "false"
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, str):
+        return _wire_text(v)
+    if isinstance(v, list):
+        return "[" + ", ".join(_wire_json(x) for x in v) + "]"
+    if isinstance(v, dict):
+        return "{" + ", ".join(f"{_wire_text(k)}: {_wire_json(x)}" for k, x in v.items()) + "}"
+    raise TypeError(f"no wire form for {type(v).__name__}")
+
+
+def wire_line(answer) -> str:
+    """An answer as conformance/TASK.md "The measured arithmetic semantics" writes it: the outputs
+    with nothing left to the writer, a rejection without its reason"""
+    kind, value = answer
+    if kind == "outputs":
+        return '{"outputs": ' + _wire_json(value) + "}"
+    if kind == "rejected":
+        return '{"rejected": ""}'
+    raise ValueError(f"the probe answers every request: {answer!r}")
+
+
+def measured_digest(law_text: str, requests: list[str], bug=None) -> bytes:
+    """SHA-256 of `<request> -> <answer line>` + line feed per request, in order (TASK.md)"""
+    law = parse(law_text)
+    h = hashlib.sha256()
+    for r in requests:
+        h.update(f"{r} -> {wire_line(respond(law, json.loads(r), bug))}\n".encode())
+    return h.digest()
+
+
 def respond(law, inputs, bug=None):
     """The answer to a request whose `inputs` is the given object (None: no inputs key)"""
     inputs = {} if inputs is None else inputs
@@ -1883,6 +1933,8 @@ def _eval(e, env, bug=None):
         if e[1] == "utf8":
             return args[0].encode("utf-8")
         if e[1] == "half":
+            if bug == "half_truncate":  # a mutant: rounds toward zero
+                return int(args[0] / 2)
             return args[0] // 2  # floor toward minus infinity
         if e[1] == "hmac_sha256":
             return hmac.new(args[0], args[1], hashlib.sha256).digest()

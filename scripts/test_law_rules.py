@@ -578,6 +578,31 @@ class ComposedSemantics(unittest.TestCase):
             R.parse(head(sem["rule"]) + body, sem)
 
 
+class MeasuredArithmetic(unittest.TestCase):
+    """conformance/TASK.md "The measured arithmetic semantics": this reader's digest of the probe
+    equals the pin recorded in alice-lol/src/rule_law.rs, which the Rust reader measures too"""
+
+    @classmethod
+    def setUpClass(cls):
+        import rule_law_ids
+        cls.ids = rule_law_ids
+        cls.rust = rule_law_ids.RUST.read_text(encoding="utf-8")
+        cls.task = rule_law_ids.TASK.read_text(encoding="utf-8")
+
+    def test_the_pin_is_this_readers_measurement(self):
+        self.assertIsNone(self.ids.check_arithmetic_pin(self.rust, self.task))
+
+    def test_half_toward_zero_moves_the_measurement(self):
+        law, requests = self.ids.arithmetic_probe(self.task)
+        self.assertNotEqual(R.measured_digest(law, requests, "half_truncate"), R.measured_digest(law, requests))
+
+    def test_a_zero_pin_does_not_pass(self):
+        zeroed, n = re.subn(r"(pub const ARITHMETIC_SEMANTICS_PINS:.*?hex32\(\")[0-9a-f]{64}",
+                            lambda m: m.group(1) + "0" * 64, self.rust, count=1, flags=re.S)
+        self.assertEqual(n, 1, "the pin was not found")
+        self.assertIn("all zero", self.ids.check_arithmetic_pin(zeroed, self.task) or "")
+
+
 class NoMoneyKinds(unittest.TestCase):
     """conformance/TASK.md: a procedure, a memory and a statute have no money"""
 

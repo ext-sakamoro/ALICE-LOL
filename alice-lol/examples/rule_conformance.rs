@@ -16,12 +16,11 @@
 //! not an object, `inputs` that is not an object or a missing input exits with status 2 and
 //! writes nothing on standard output; so does a law whose call this build does not have.
 
-use std::fmt::Write as _;
 use std::io::Read as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use alice_lol::law_input::{parse_json, Json};
+use alice_lol::law_input::{json_text, parse_json, write_json, Json};
 use alice_lol::rule_law::{
     rule_kind, rule_law_from_file, rule_law_from_file_with, Answer, RuleLaw,
 };
@@ -88,57 +87,6 @@ fn currency_table(source: &str) -> Result<Option<RuleLaw>, String> {
     Err(format!(
         "no rule law file of the law directory is the currency table {want}"
     ))
-}
-
-fn json_text(s: &str) -> String {
-    let mut out = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            c if (c as u32) < 0x20 => {
-                // String への write は失敗しない
-                let _ = write!(out, "\\u{:04x}", c as u32);
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
-/// JSON text of an answer's outputs (text, booleans, null and objects of them)
-fn write_json(v: &Json, out: &mut String) {
-    match v {
-        Json::Null => out.push_str("null"),
-        Json::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        Json::Text(t) => out.push_str(&json_text(t)),
-        Json::Number(x) => {
-            let _ = write!(out, "{x}");
-        }
-        Json::Array(items) => {
-            out.push('[');
-            for (i, x) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(", ");
-                }
-                write_json(x, out);
-            }
-            out.push(']');
-        }
-        Json::Object(kv) => {
-            out.push('{');
-            for (i, (k, x)) in kv.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(", ");
-                }
-                out.push_str(&json_text(k));
-                out.push_str(": ");
-                write_json(x, out);
-            }
-            out.push('}');
-        }
-    }
 }
 
 fn main() -> ExitCode {

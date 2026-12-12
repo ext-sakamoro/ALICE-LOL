@@ -3329,43 +3329,84 @@ impl TableLaw {
 // ------------------------------------------------------------------ semantics pins
 
 fn digest_answers(law: &str, requests: &[&str]) -> [u8; 32] {
+    digest_lines(law, requests, |a| format!("{a:?}"))
+}
+
+/// SHA-256 of `<request> -> <line of its answer>` and a line feed per request, in order
+fn digest_lines(law: &str, requests: &[&str], line: fn(&Answer) -> String) -> [u8; 32] {
     use sha2::{Digest, Sha256};
     let law = rule_law_from_file(law).expect("the fingerprint law reads");
     let mut h = Sha256::new();
     for r in requests {
         let a = law.respond(&crate::law_input::parse_json(r).expect("fingerprint JSON"));
-        h.update(format!("{r} -> {a:?}\n").as_bytes());
+        h.update(format!("{r} -> {}\n", line(&a)).as_bytes());
     }
     h.finalize().into()
 }
 
-/// The measured value of the pin of [`ARITHMETIC_SEMANTICS_PINS`]: the digest of the answers of
-/// a fixed predicate law with integer and time arithmetic to fixed requests (exact sums, both
-/// ends of the range and one past each, time - time, `half` of odd negatives, an operation `or`
-/// does not reach)
+/// The law of conformance/TASK.md "The measured arithmetic semantics" (an oracle compares it
+/// with the text there)
+pub const ARITHMETIC_PROBE_LAW: &str = concat!(
+    "kind predicate\n",
+    "x-input a integer\n",
+    "x-input b integer\n",
+    "x-input t time\n",
+    "x-input u time\n",
+    "x-input s integer\n",
+    "x-input d integer\n",
+    "x-input tp time\n",
+    "x-input tm time\n",
+    "x-input sp integer\n",
+    "x-input h integer\n",
+    "require sum: a + b == s\n",
+    "require diff: a - b == d\n",
+    "require time_plus: t + a == tp\n",
+    "require plus_time: a + t == tp\n",
+    "require time_minus: t - a == tm\n",
+    "require span: t - u == sp\n",
+    "require halved: half(a) == h\n",
+    "example {\"a\": 3, \"b\": 4, \"s\": 7, \"d\": -1, \"t\": 100, \"u\": 105, \"tp\": 103, \"tm\": 97, \"sp\": -5, \"h\": 1}\n",
+);
+
+/// The requests of conformance/TASK.md "The measured arithmetic semantics", in order
+pub const ARITHMETIC_PROBE_REQUESTS: &[&str] = &[
+    r#"{"a": 3, "b": 4, "s": 7, "d": -1, "t": 100, "u": 105, "tp": 103, "tm": 97, "sp": -5, "h": 1}"#,
+    r#"{"a": -7, "b": 2, "s": -5, "d": -9, "t": 10, "u": 17, "tp": 3, "tm": 17, "sp": -7, "h": -4}"#,
+    r#"{"a": 3, "b": 4, "s": 8, "d": -1, "t": 100, "u": 105, "tp": 103, "tm": 97, "sp": -5, "h": 1}"#,
+    r#"{"a": 9007199254740991, "b": 1, "s": 0, "d": 0, "t": 0, "u": 0, "tp": 0, "tm": 0, "sp": 0, "h": 0}"#,
+    r#"{"a": -9007199254740991, "b": 1, "s": -9007199254740990, "d": 0, "t": 0, "u": 0, "tp": 0, "tm": 0, "sp": 0, "h": 0}"#,
+    r#"{"a": 1, "b": 0, "s": 1, "d": 1, "t": 9007199254740991, "u": 0, "tp": 0, "tm": 0, "sp": 0, "h": 0}"#,
+    r#"{"a": 1, "b": 0, "s": 1, "d": 1, "t": -9007199254740991, "u": 0, "tp": -9007199254740990, "tm": 0, "sp": 0, "h": 0}"#,
+    r#"{"a": 0, "b": 0, "s": 0, "d": 0, "t": 9007199254740991, "u": -1, "tp": 9007199254740991, "tm": 9007199254740991, "sp": 0, "h": 0}"#,
+    r#"{"a": 0, "b": 0, "s": 0, "d": 0, "t": -9007199254740991, "u": 1, "tp": -9007199254740991, "tm": -9007199254740991, "sp": 0, "h": 0}"#,
+];
+
+/// An answer as conformance/TASK.md "The measured arithmetic semantics" writes it: the outputs with
+/// nothing left to the writer, a rejection without its reason (reasons are not compared). The probe
+/// never makes an error of the request; one is written `{"error": ""}`
+#[must_use]
+pub fn wire_line(answer: &Answer) -> String {
+    match answer {
+        Answer::Outputs(o) => {
+            let mut out = String::from("{\"outputs\": ");
+            crate::law_input::write_json(o, &mut out);
+            out.push('}');
+            out
+        }
+        Answer::Rejected(_) => "{\"rejected\": \"\"}".to_owned(),
+        Answer::RequestError(_) | Answer::Unsupported(_) => "{\"error\": \"\"}".to_owned(),
+    }
+}
+
+/// The measured value of the pin of [`ARITHMETIC_SEMANTICS_PINS`]: the SHA-256 of the answers of
+/// [`ARITHMETIC_PROBE_LAW`] to [`ARITHMETIC_PROBE_REQUESTS`], each written `<request> -> <`[`wire_line`]`>`
+/// and a line feed. The text is the contract's, so the reference implementation measures the same
+/// value (scripts/rule_law_ids.py --check compares it with the pin)
 #[must_use]
 pub fn arithmetic_semantics_fingerprints() -> Vec<(&'static str, [u8; 32])> {
-    let law = "kind predicate\nx-input a integer\nx-input b integer\nx-input t time\nx-input u time\n\
-         x-input go bool\nrequire sum: not go or a + b >= 0\nrequire diff: a - b <= a + 9007199254740991\n\
-         require moved: t + a - b >= u - u + t - b\nrequire span: t - u <= 9007199254740991\n\
-         require mid: half(a) + half(0 - a) <= 0\n\
-         example {\"a\": 1, \"b\": 0, \"t\": 0, \"u\": 0, \"go\": true}\n";
     vec![(
         ARITHMETIC_SEMANTICS_PINS[0].0,
-        digest_answers(
-            law,
-            &[
-                r#"{"a": 1, "b": 0, "t": 0, "u": 0, "go": true}"#,
-                r#"{"a": 9007199254740990, "b": 1, "t": 0, "u": 0, "go": true}"#,
-                r#"{"a": 9007199254740991, "b": 1, "t": 0, "u": 0, "go": true}"#,
-                r#"{"a": 9007199254740991, "b": 1, "t": 0, "u": 0, "go": false}"#,
-                r#"{"a": -9007199254740991, "b": 1, "t": 0, "u": 0, "go": false}"#,
-                r#"{"a": -7, "b": 0, "t": 10, "u": 17, "go": false}"#,
-                r#"{"a": 7, "b": 0, "t": 9007199254740991, "u": -1, "go": false}"#,
-                r#"{"a": 0, "b": 0, "t": -9007199254740991, "u": 1, "go": false}"#,
-                r#"{"a": 0, "b": 0, "t": 5, "u": 5, "go": false}"#,
-            ],
-        ),
+        digest_lines(ARITHMETIC_PROBE_LAW, ARITHMETIC_PROBE_REQUESTS, wire_line),
     )]
 }
 

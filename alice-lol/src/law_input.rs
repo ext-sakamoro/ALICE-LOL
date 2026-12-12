@@ -1668,6 +1668,62 @@ pub fn input_reading_fingerprint() -> [u8; 32] {
     h.finalize().into()
 }
 
+/// JSON text of a text: `"` and `\\` preceded by `\\`, a character below U+0020 as `\\u` and four
+/// lower-case hex digits (conformance/TASK.md "The measured arithmetic semantics")
+#[must_use]
+pub fn json_text(s: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 0x20 => {
+                // String への write は失敗しない
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// JSON text of an answer's outputs (text, booleans, null and objects of them)
+pub fn write_json(v: &Json, out: &mut String) {
+    use std::fmt::Write as _;
+    match v {
+        Json::Null => out.push_str("null"),
+        Json::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        Json::Text(t) => out.push_str(&json_text(t)),
+        Json::Number(x) => {
+            let _ = write!(out, "{x}");
+        }
+        Json::Array(items) => {
+            out.push('[');
+            for (i, x) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                write_json(x, out);
+            }
+            out.push(']');
+        }
+        Json::Object(kv) => {
+            out.push('{');
+            for (i, (k, x)) in kv.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                out.push_str(&json_text(k));
+                out.push_str(": ");
+                write_json(x, out);
+            }
+            out.push('}');
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

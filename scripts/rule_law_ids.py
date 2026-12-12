@@ -29,6 +29,36 @@ import law_rules  # noqa: E402
 
 OUT = ROOT / "alice-lol" / "tests" / "data" / "rule_law_ids_v2.txt"
 RUST = ROOT / "alice-lol" / "src" / "rule_law.rs"
+TASK = ROOT / "conformance" / "TASK.md"
+ZERO = bytes(32)
+
+
+def arithmetic_probe(task_text: str) -> tuple[str, list[str]]:
+    """The law and the requests of TASK.md "The measured arithmetic semantics" (its two text blocks)"""
+    sec = task_text.split("### The measured arithmetic semantics\n", 1)
+    if len(sec) != 2:
+        raise SystemExit(f"{TASK}: no section `The measured arithmetic semantics`")
+    blocks = re.findall(r"```text\n(.*?)```", sec[1].split("\n### ", 1)[0], re.S)
+    if len(blocks) != 2:
+        raise SystemExit(f"{TASK}: the measured arithmetic semantics has {len(blocks)} text blocks, not 2")
+    requests = blocks[1].splitlines()
+    if len(requests) < 9:
+        raise SystemExit(f"{TASK}: {len(requests)} probe requests (compared too few)")
+    return blocks[0], requests
+
+
+def check_arithmetic_pin(rust_src: str, task_text: str) -> str | None:
+    """None when this reader's measured digest equals the pin recorded in rule_law.rs, else why"""
+    pin = semantics(rust_src)["pins"]["arithmetic"][1]
+    law, requests = arithmetic_probe(task_text)
+    got = law_rules.measured_digest(law, requests)
+    if pin == ZERO:
+        return f"ARITHMETIC_SEMANTICS_PINS is all zero (not recorded); this reader measures {got.hex()}"
+    if got != pin:
+        return f"ARITHMETIC_SEMANTICS_PINS is {pin.hex()}, this reader measures {got.hex()}"
+    return None
+
+
 HEADER = ("# v2 identifiers of the rule laws under laws/ (alice_zip::law_id layout), written by\n"
           "# scripts/rule_law_ids.py from scripts/law_rules.py: do not edit\n")
 
@@ -143,6 +173,11 @@ def main(argv: list[str]) -> int:
     text = render(ROOT, semantics(RUST.read_text(encoding="utf-8")))
     n = sum(1 for ln in text.splitlines() if ln and not ln.startswith(("#", "semantics ")))
     if argv == ["--check"]:
+        why = check_arithmetic_pin(RUST.read_text(encoding="utf-8"), TASK.read_text(encoding="utf-8"))
+        if why:
+            print(f"error: {why}", file=sys.stderr)
+            return 1
+        print("rule_law_ids: the arithmetic pin equals this reader's measurement")
         current = OUT.read_text(encoding="utf-8") if OUT.is_file() else ""
         if current != text:
             print(f"error: {OUT.relative_to(ROOT)} is not what scripts/rule_law_ids.py writes; run it", file=sys.stderr)
