@@ -256,7 +256,7 @@ A numeral of more characters is out of the range of every type: in a law file it
 
 A machine law has at least one state, one event and one `on` line, and every name on an `on` line is a declared state or event.
 
-**Expressions** of a machine law: `state == <state>`, `state != <state>`, `mode == <value>`, `mode != <value>`, the guards of the event of the `on` line (only in its `when`), boolean constants, `true` and `false`, combined with `not`, `and`, `or` and parentheses (`not` binds tighter than `and`, and `and` tighter than `or`). In an `allow` line `state` is the state after the step, and a guard is not available.
+**Expressions** of a machine law: `state == <state>`, `state != <state>`, `mode == <value>`, `mode != <value>`, the guards of the event of the `on` line (only in its `when`), boolean constants, `true` and `false`, combined with `not`, `and`, `or` and parentheses (`not` binds tighter than `and`, and `and` tighter than `or`). In an `allow` line `state` is the state after the step, and a guard is not available. A machine expression has no arithmetic (`+`, `-`, `half`): a file that uses it does not read. The same holds for a procedure, whose lines are those of a machine.
 
 **A request** gives one step:
 
@@ -294,15 +294,24 @@ A predicate law has at least one `require` line and one `example` line. Each `x-
 | `a == b`, `a != b` | two values of one type (not a record) | equality; bytes and text are equal when they are the same sequence |
 | `a < b`, `a <= b`, `a > b`, `a >= b` | two integers, two times, or two money | the order of the numbers; of money, the order of the amounts in minor units |
 | `a + b`, `a - b` | two money | the sum or the difference of the amounts, in the same currency |
+| `a + b`, `a - b` | two integers | the sum or the difference: an integer |
+| `a + b` | a time and an integer, in either order | the time moved by that many seconds: a time |
+| `a - b` | a time, then an integer | the time moved back by that many seconds: a time |
+| `a - b` | two times | the seconds from `b` to `a`: an integer |
 | `a ++ b` | bytes | the concatenation |
 | `len(x)` | text or bytes | the number of bytes (of the UTF-8 form of a text): an integer |
 | `prefix(b, n)` | bytes, integer | the first `n` bytes of `b`; all of `b` when `n` is at least its length; empty when `n` is 0 or less |
 | `utf8(t)` | text | the UTF-8 bytes of `t` |
+| `half(n)` | integer | `n / 2` rounded toward minus infinity: an integer (`half(7)` is 3, `half(-7)` is -4) |
 | `hmac_sha256(key, message)` | bytes, bytes | HMAC-SHA256 (RFC 2104 with SHA-256): 32 bytes. Only in a law with the `use` line |
 
 Comparisons do not chain (`a < b < c` makes the law file unreadable); parentheses group. `+` and `-` bind tighter than the comparisons and looser than `++`, from left to right.
 
-**Money** is compared and added by its amount in minor units only: two amounts of one currency are compared as integers, and nothing is converted between currencies or between numbers of minor-unit digits. Two money values of different currencies are never compared or added: when both are constants the law file does not read, and when a request's money input has another currency than the value it meets, the request is rejected. A sum or difference outside -2^127 to 2^127 - 1 also rejects the request (it is never wrapped or clamped). `and` and `or` stop at the first operand that decides them: an operation they do not reach is not evaluated and does not reject.
+**Money** is compared and added by its amount in minor units only: two amounts of one currency are compared as integers, and nothing is converted between currencies or between numbers of minor-unit digits. Two money values of different currencies are never compared or added: when both are constants the law file does not read, and when a request's money input has another currency than the value it meets, the request is rejected. A sum or difference outside -2^127 to 2^127 - 1 also rejects the request (it is never wrapped or clamped).
+
+**Integers and times** are added and subtracted exactly. `time + time`, `integer - time`, and `+` or `-` between money and an integer or a time make the law file unreadable. A result of `+` or `-` outside -(2^53 - 1) to 2^53 - 1, the range of an integer and of a time, rejects the request (it is never wrapped or clamped).
+
+`and` and `or` stop at the first operand that decides them: an operation they do not reach is not evaluated and does not reject.
 
 **A request** gives the `x-input` values:
 
@@ -410,7 +419,7 @@ A rule law may be one edition of a rule set (a domain such as `legal` or `tax`):
 | `edition <name>` | this edition's name in its domain (the same alphabet) |
 | `supersedes first` or `supersedes <id>` | the law identifier of the edition this one replaces (64 lower-case hex digits), or `first` for the first edition of the domain |
 | `effective <time>` or `effective <time> until <time>` | the edition is in force from the first time (inclusive) to the second (exclusive); a time is an integer literal as above (seconds since 1970-01-01 00:00:00 UTC, at most 2^53 - 1), and the second is after the first |
-| `semantics <id>` | the semantics identifier the edition was written against (64 lower-case hex digits). A reader reads the file only when it evaluates that semantics; otherwise the file is unreadable and a request to it is an error of the request. A law with money (a `currencies` line) is evaluated under a semantics of its own, one for a predicate and one for a table, so its edition names that one |
+| `semantics <id>` | the semantics identifier the edition was written against (64 lower-case hex digits). A reader reads the file only when it evaluates that semantics; otherwise the file is unreadable and a request to it is an error of the request. A law with money (a `currencies` line) is evaluated under a semantics of its own, one for a predicate and one for a table, so its edition names that one. A law that uses arithmetic on integers or times (`+` or `-` between integers or times, or `half`: a predicate, a table or a memory) is likewise evaluated under a semantics of its own, made from the one it would have without arithmetic, and its edition names that one |
 
 The five lines do not change the answer to a request: a rule law answers as the same file without them. They are part of the law's identity (an edition with another period or another predecessor is another law).
 

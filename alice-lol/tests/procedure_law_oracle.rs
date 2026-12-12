@@ -224,3 +224,24 @@ fn an_edition_of_a_procedure_names_the_procedure_semantics() {
     assert!(rule_law_from_file(&(head(PROCEDURE_SEMANTICS_ID) + PERMIT)).is_ok());
     assert!(rule_law_from_file(&(head(alice_lol::rule_law::RULE_SEMANTICS_ID) + PERMIT)).is_err());
 }
+
+/// conformance/TASK.md "Procedure": a procedure law has no money (no `currencies` line, no money
+/// constant); each case is the money alone, read with the currency table it names, and the same
+/// file without it reads
+#[test]
+fn a_procedure_has_no_money() {
+    use alice_lol::rule_law::rule_law_from_file_with;
+    let table = rule_law_from_file(
+        "kind table\nx-input code text\nvalue e0 unknown\nrow jpy: e0 when code == \"JPY\"\notherwise unknown\n",
+    )
+    .expect("the currency table reads");
+    let head = format!("kind procedure\ncurrencies {}\n", hex(table.law_id()));
+    assert!(rule_law_from_file_with(PERMIT, Some(&table)).is_ok());
+    for bad in [
+        head.clone() + &PERMIT.replace("kind procedure\n", "const c money = 1 JPY\n"),
+        PERMIT.replace("kind procedure\n", &head),
+    ] {
+        let why = rule_law_from_file_with(&bad, Some(&table)).expect_err(&bad);
+        assert!(why.to_string().contains("no money"), "{why}");
+    }
+}

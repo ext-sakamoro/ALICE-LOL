@@ -1626,3 +1626,289 @@ fn an_integer_of_four_hundred_digits_is_rejected_not_an_error() {
         alice_lol::rule_law::Answer::Rejected(_)
     ));
 }
+
+// ------------------------------------------------------------------ integer and time arithmetic (TASK.md "Predicate": `+` / `-`, `half`)
+//
+// oracle: the operator table and the range in conformance/TASK.md; the expected values are worked
+// by hand from those words (exact sums, floor toward minus infinity, the range -(2^53 - 1) to
+// 2^53 - 1 of an integer and of a time), the same cases as scripts/test_law_rules.py Arithmetic.
+
+const MAX_INT: i64 = (1 << 53) - 1;
+
+/// A predicate law with the given inputs and one `require` line; `example` (a JSON object,
+/// all zeros when `None`) must hold
+fn arith_with(
+    require: &str,
+    inputs: &[(&str, &str)],
+    example: Option<&str>,
+) -> Result<alice_lol::rule_law::RuleLaw, String> {
+    let decl: String = inputs
+        .iter()
+        .map(|(n, ty)| format!("x-input {n} {ty}\n"))
+        .collect();
+    let zeros: Vec<String> = inputs.iter().map(|(n, _)| format!("\"{n}\": 0")).collect();
+    let ex = example.map_or_else(|| format!("{{{}}}", zeros.join(", ")), str::to_owned);
+    let text = format!("kind predicate\n{decl}require r: {require}\nexample {ex}\n");
+    rule_law_from_file(&text).map_err(|e| e.to_string())
+}
+
+fn arith(require: &str, inputs: &[(&str, &str)]) -> Result<alice_lol::rule_law::RuleLaw, String> {
+    arith_with(require, inputs, None)
+}
+
+fn arith_answer(require: &str, inputs: &[(&str, &str)], req: &str, example: &str) -> Answer {
+    arith_with(require, inputs, Some(example))
+        .unwrap_or_else(|e| panic!("`{require}` reads: {e}"))
+        .respond(&json(req))
+}
+
+fn arith_holds(require: &str, inputs: &[(&str, &str)], req: &str) {
+    let a = arith_answer(require, inputs, req, req);
+    assert!(
+        matches!(&a, Answer::Outputs(o) if o.get("valid") == Some(&Json::Bool(true))),
+        "{require} on {req}: {a:?}"
+    );
+}
+
+fn arith_rejected(require: &str, inputs: &[(&str, &str)], req: &str, example: &str) {
+    let a = arith_answer(require, inputs, req, example);
+    assert!(rejected(&a), "{require} on {req} rejects: {a:?}");
+}
+
+const INTS: &[(&str, &str)] = &[("a", "integer"), ("b", "integer")];
+const TIME_INT: &[(&str, &str)] = &[("t", "time"), ("a", "integer")];
+const TIME_INT_TIME: &[(&str, &str)] = &[("t", "time"), ("a", "integer"), ("u", "time")];
+const TIMES: &[(&str, &str)] = &[("t", "time"), ("u", "time")];
+const TIMES_INT: &[(&str, &str)] = &[("t", "time"), ("u", "time"), ("a", "integer")];
+
+#[test]
+fn integer_sum_and_difference_are_exact() {
+    arith_holds("a + b == 7", INTS, r#"{"a": 3, "b": 4}"#);
+    arith_holds("a - b == 0 - 1", INTS, r#"{"a": 3, "b": 4}"#);
+    arith_holds(
+        "a + b > a",
+        INTS,
+        &format!(r#"{{"a": {}, "b": 1}}"#, MAX_INT - 1),
+    );
+}
+
+#[test]
+fn integer_range_both_ends() {
+    let r = |a: i64, b: i64| format!(r#"{{"a": {a}, "b": {b}}}"#);
+    arith_holds("a + b > 0", INTS, &r(MAX_INT - 1, 1));
+    arith_rejected("a + b > 0", INTS, &r(MAX_INT, 1), &r(1, 1));
+    arith_holds("a - b < 0", INTS, &r(-(MAX_INT - 1), 1));
+    arith_rejected("a - b < 0", INTS, &r(-MAX_INT, 1), &r(0, 1));
+}
+
+#[test]
+fn time_moved_by_seconds() {
+    let r = r#"{"t": 100, "a": 5, "u": 105}"#;
+    arith_holds("t + a == u", TIME_INT_TIME, r);
+    arith_holds("a + t == u", TIME_INT_TIME, r);
+    arith_holds(
+        "t - a == u",
+        TIME_INT_TIME,
+        r#"{"t": 100, "a": 5, "u": 95}"#,
+    );
+    arith_holds("t - u == a", TIMES_INT, r#"{"t": 100, "u": 105, "a": -5}"#);
+}
+
+#[test]
+fn time_range_both_ends() {
+    let r = |t: i64, a: i64| format!(r#"{{"t": {t}, "a": {a}}}"#);
+    arith_holds("t + a > t", TIME_INT, &r(MAX_INT - 1, 1));
+    arith_rejected("t + a > t", TIME_INT, &r(MAX_INT, 1), &r(0, 1));
+    arith_holds("t - a < t", TIME_INT, &r(-(MAX_INT - 1), 1));
+    arith_rejected("t - a < t", TIME_INT, &r(-MAX_INT, 1), &r(0, 1));
+    let d = |t: i64, u: i64| format!(r#"{{"t": {t}, "u": {u}}}"#);
+    arith_holds("t - u > 0", TIMES, &d(MAX_INT - 1, -1));
+    arith_rejected("t - u > 0", TIMES, &d(MAX_INT, -1), &d(1, 0));
+}
+
+#[test]
+fn half_rounds_toward_minus_infinity() {
+    for (n, h) in [
+        (7, 3),
+        (-7, -4),
+        (6, 3),
+        (-6, -3),
+        (1, 0),
+        (-1, -1),
+        (0, 0),
+        (MAX_INT, (MAX_INT - 1) / 2),
+        (-MAX_INT, -(MAX_INT + 1) / 2),
+    ] {
+        arith_holds("half(a) == b", INTS, &format!(r#"{{"a": {n}, "b": {h}}}"#));
+    }
+}
+
+#[test]
+fn midpoint_of_an_odd_span() {
+    // made 10, due 17: the span 7 is odd, the midpoint is 10 + 3 = 13, not 13.5 or 14
+    let law = &[("made", "time"), ("due", "time"), ("at", "time")];
+    arith_holds(
+        "made + half(due - made) == at",
+        law,
+        r#"{"made": 10, "due": 17, "at": 13}"#,
+    );
+    arith_holds(
+        "made + half(made - due) == at",
+        law,
+        r#"{"made": 10, "due": 17, "at": 6}"#,
+    );
+}
+
+#[test]
+fn and_or_do_not_reach_an_overflow() {
+    let r = format!(r#"{{"a": {MAX_INT}, "b": 1}}"#);
+    arith_holds("a == a or a + b > 0", INTS, &r);
+    arith_holds("not (a != a and a + b > 0)", INTS, &r);
+}
+
+#[test]
+fn arithmetic_forms_that_do_not_read() {
+    for (require, inputs) in [
+        ("t + u == t", TIMES),
+        ("a - t == a", TIME_INT),
+        ("t - u == t", TIMES),    // time - time is an integer, not a time
+        ("t + a == a", TIME_INT), // time + integer is a time, not an integer
+        ("half(t) == t", TIMES),
+        ("half(a, a) == a", INTS),
+        ("half() == 0", INTS),
+        ("half(a) == t", TIME_INT),
+    ] {
+        assert!(arith(require, inputs).is_err(), "{require} does not read");
+    }
+    // money meets neither an integer nor a time
+    for require in ["m + a == m", "a + m == m", "m - t == m", "t + m == t"] {
+        assert!(
+            money_law(
+                "predicate",
+                &format!(
+                    "x-input m money\nx-input a integer\nx-input t time\nrequire r: {require}\n\
+                     example {{\"m\": \"1 JPY\", \"a\": 0, \"t\": 0}}\n"
+                ),
+            )
+            .is_err(),
+            "{require} does not read"
+        );
+    }
+    // `half` is a function name, not a name
+    assert!(rule_law_from_file(
+        "kind predicate\nx-input half integer\nrequire r: half == 0\nexample {\"half\": 0}\n"
+    )
+    .is_err());
+}
+
+// ------------------------------------------------------------------ the composed semantics identifier
+
+#[test]
+fn without_arithmetic_the_composed_semantics_is_every_recorded_constant() {
+    use alice_lol::rule_law::{
+        composed_semantics, CONTRACT_SEMANTICS_ID, MEMORY_SEMANTICS_ID, MONEY_SEMANTICS_ID,
+        MONEY_TABLE_SEMANTICS_ID, PROCEDURE_SEMANTICS_ID, STATUTE_SEMANTICS_ID, TABLE_SEMANTICS_ID,
+    };
+    let rows = [
+        (RuleKind::Machine, false, RULE_SEMANTICS_ID),
+        (RuleKind::Predicate, false, RULE_SEMANTICS_ID),
+        (RuleKind::Table, false, TABLE_SEMANTICS_ID),
+        (RuleKind::Predicate, true, MONEY_SEMANTICS_ID),
+        (RuleKind::Table, true, MONEY_TABLE_SEMANTICS_ID),
+        (RuleKind::Procedure, false, PROCEDURE_SEMANTICS_ID),
+        (RuleKind::Memory, false, MEMORY_SEMANTICS_ID),
+        (RuleKind::Contract, true, CONTRACT_SEMANTICS_ID),
+        (RuleKind::Statute, false, STATUTE_SEMANTICS_ID),
+    ];
+    let mut compared = 0;
+    for (kind, money, want) in rows {
+        assert_eq!(
+            hex(composed_semantics(kind, money, false)),
+            hex(want),
+            "{kind:?} money={money}"
+        );
+        compared += 1;
+    }
+    assert_eq!(compared, 9, "compared nothing");
+}
+
+#[test]
+fn the_arithmetic_semantics_are_their_own_and_measured() {
+    use alice_lol::rule_law::{arithmetic_semantics_fingerprints, ARITHMETIC_SEMANTICS_PINS};
+    let measured = arithmetic_semantics_fingerprints();
+    assert_eq!(measured.len(), ARITHMETIC_SEMANTICS_PINS.len());
+    for ((name, got), (pin_name, pin)) in measured.iter().zip(ARITHMETIC_SEMANTICS_PINS) {
+        assert_eq!(name, pin_name);
+        assert_eq!(hex(*got), hex(*pin), "{name}: record the measured value");
+    }
+}
+
+#[test]
+fn money_then_arithmetic_and_not_the_swapped_order() {
+    use alice_lol::law_id::fold_semantics_pins;
+    use alice_lol::rule_law::{
+        composed_semantics, ARITHMETIC_SEMANTICS_PINS, MONEY_SEMANTICS_ID, MONEY_SEMANTICS_PINS,
+    };
+    let rule = (
+        "rule expressions and inputs (RULE_SEMANTICS_ID)",
+        RULE_SEMANTICS_ID,
+    );
+    let money = fold_semantics_pins(&[MONEY_SEMANTICS_PINS[0], rule]);
+    assert_eq!(hex(money), hex(MONEY_SEMANTICS_ID));
+    let ruled = fold_semantics_pins(&[
+        ARITHMETIC_SEMANTICS_PINS[0],
+        ("rule money (MONEY_SEMANTICS_ID)", money),
+    ]);
+    let arith = fold_semantics_pins(&[ARITHMETIC_SEMANTICS_PINS[0], rule]);
+    let swapped = fold_semantics_pins(&[
+        MONEY_SEMANTICS_PINS[0],
+        ("rule arithmetic (ARITHMETIC_SEMANTICS_ID)", arith),
+    ]);
+    assert_eq!(
+        hex(composed_semantics(RuleKind::Predicate, true, true)),
+        hex(ruled)
+    );
+    assert_ne!(ruled, swapped);
+}
+
+#[test]
+fn arithmetic_moves_the_semantics_of_each_kind_that_allows_it() {
+    use alice_lol::rule_law::{composed_semantics, MEMORY_SEMANTICS_ID, TABLE_SEMANTICS_ID};
+    for (kind, without) in [
+        (RuleKind::Predicate, RULE_SEMANTICS_ID),
+        (RuleKind::Table, TABLE_SEMANTICS_ID),
+        (RuleKind::Memory, MEMORY_SEMANTICS_ID),
+    ] {
+        assert_ne!(composed_semantics(kind, false, true), without, "{kind:?}");
+    }
+}
+
+#[test]
+fn a_law_with_arithmetic_is_hashed_and_read_under_the_composed_semantics() {
+    use alice_lol::rule_law::composed_semantics;
+    let body = "kind predicate\nx-input a integer\nrequire r: half(a) >= 0\nexample {\"a\": 1}\n";
+    let law = rule_law_from_file(body).expect("reads");
+    assert_eq!(
+        hex(law.semantics_id()),
+        hex(composed_semantics(RuleKind::Predicate, false, true))
+    );
+    let plain = rule_law_from_file(
+        "kind predicate\nx-input a integer\nrequire r: a >= 0\nexample {\"a\": 1}\n",
+    )
+    .expect("reads");
+    assert_eq!(hex(plain.semantics_id()), hex(RULE_SEMANTICS_ID));
+    let head = |id: [u8; 32]| {
+        format!(
+            "domain d\nedition e1\nsupersedes first\neffective 0\nsemantics {}\n",
+            hex(id)
+        )
+    };
+    assert!(rule_law_from_file(
+        &(head(composed_semantics(RuleKind::Predicate, false, true)) + body)
+    )
+    .is_ok());
+    assert!(
+        rule_law_from_file(&(head(RULE_SEMANTICS_ID) + body)).is_err(),
+        "an edition with arithmetic names the composed semantics"
+    );
+}

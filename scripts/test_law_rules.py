@@ -432,6 +432,169 @@ BIG = 2 ** 63 + 1
 TOP = 2 ** 127 - 1
 
 
+MAX_INT = 2 ** 53 - 1  # conformance/TASK.md, Types of values: integer, and time read like integer
+
+
+def arith(require, inputs, example=None):
+    """A predicate law with the given inputs and one `require` line; its example must hold"""
+    decl = "".join(f"x-input {n} {ty}\n" for n, ty in inputs)
+    ex = json.dumps(example if example is not None else {n: 0 for n, _ in inputs})
+    return R.parse(f"kind predicate\n{decl}require r: {require}\nexample {ex}\n")
+
+
+INTS = [("a", "integer"), ("b", "integer")]
+TIME_INT = [("t", "time"), ("a", "integer")]
+TIMES = [("t", "time"), ("u", "time")]
+
+
+class Arithmetic(unittest.TestCase):
+    """conformance/TASK.md, Predicate: `+` / `-` on integers and times, and `half`.
+
+    oracle: the operator table and the range written in TASK.md; the expected values are
+    worked by hand from those words (floor toward minus infinity, exact sums, the range
+    -(2^53 - 1) to 2^53 - 1 of an integer and of a time), not taken from the reader.
+    """
+
+    def answer(self, require, inputs, req, example):
+        return R.respond(arith(require, inputs, example), req)
+
+    def holds(self, require, inputs, req):
+        self.assertEqual(self.answer(require, inputs, req, req), ("outputs", {"valid": True, "failed": None}), (require, req))
+
+    def rejected(self, require, inputs, req, example):
+        self.assertEqual(self.answer(require, inputs, req, example)[0], "rejected", (require, req))
+
+    def test_integer_sum_and_difference_are_exact(self):
+        self.holds("a + b == 7", INTS, {"a": 3, "b": 4})
+        self.holds("a - b == 0 - 1", INTS, {"a": 3, "b": 4})
+        self.holds("a + b > a", INTS, {"a": MAX_INT - 1, "b": 1})
+
+    def test_integer_range_both_ends(self):
+        # the largest and the smallest integer are results; one past either end rejects
+        self.holds("a + b > 0", INTS, {"a": MAX_INT - 1, "b": 1})
+        self.rejected("a + b > 0", INTS, {"a": MAX_INT, "b": 1}, {"a": 1, "b": 1})
+        self.holds("a - b < 0", INTS, {"a": -(MAX_INT - 1), "b": 1})
+        self.rejected("a - b < 0", INTS, {"a": -MAX_INT, "b": 1}, {"a": 0, "b": 1})
+
+    def test_time_moved_by_seconds(self):
+        self.holds("t + a == u", TIME_INT + [("u", "time")], {"t": 100, "a": 5, "u": 105})
+        self.holds("a + t == u", TIME_INT + [("u", "time")], {"t": 100, "a": 5, "u": 105})
+        self.holds("t - a == u", TIME_INT + [("u", "time")], {"t": 100, "a": 5, "u": 95})
+        self.holds("t - u == a", TIMES + [("a", "integer")], {"t": 100, "u": 105, "a": -5})
+
+    def test_time_range_both_ends(self):
+        self.holds("t + a > t", TIME_INT, {"t": MAX_INT - 1, "a": 1})
+        self.rejected("t + a > t", TIME_INT, {"t": MAX_INT, "a": 1}, {"t": 0, "a": 1})
+        self.holds("t - a < t", TIME_INT, {"t": -(MAX_INT - 1), "a": 1})
+        self.rejected("t - a < t", TIME_INT, {"t": -MAX_INT, "a": 1}, {"t": 0, "a": 1})
+        # the difference of two times is an integer and has the same range
+        self.holds("t - u > 0", TIMES, {"t": MAX_INT - 1, "u": -1})
+        self.rejected("t - u > 0", TIMES, {"t": MAX_INT, "u": -1}, {"t": 1, "u": 0})
+
+    def test_half_rounds_toward_minus_infinity(self):
+        for n, h in ((7, 3), (-7, -4), (6, 3), (-6, -3), (1, 0), (-1, -1), (0, 0),
+                     (MAX_INT, (MAX_INT - 1) // 2), (-MAX_INT, -(MAX_INT + 1) // 2)):
+            self.holds("half(a) == b", INTS, {"a": n, "b": h})
+
+    def test_midpoint_of_an_odd_span(self):
+        # made 10, due 17: the span 7 is odd, the midpoint is 10 + 3 = 13, not 13.5 or 14
+        law = [("made", "time"), ("due", "time"), ("at", "time")]
+        self.holds("made + half(due - made) == at", law, {"made": 10, "due": 17, "at": 13})
+        self.holds("made + half(made - due) == at", law, {"made": 10, "due": 17, "at": 6})
+
+    def test_and_or_do_not_reach_an_overflow(self):
+        self.holds("a == a or a + b > 0", INTS, {"a": MAX_INT, "b": 1})
+        self.holds("not (a != a and a + b > 0)", INTS, {"a": MAX_INT, "b": 1})
+
+    def test_forms_that_do_not_read(self):
+        for require, inputs in (("t + u == t", TIMES),
+                                ("a - t == a", TIME_INT),
+                                ("t - u == t", TIMES),     # time - time is an integer, not a time
+                                ("t + a == a", TIME_INT),  # time + integer is a time, not an integer
+                                ("half(t) == t", TIMES),
+                                ("half(a, a) == a", INTS),
+                                ("half() == 0", INTS),
+                                ("half(a) == t", TIME_INT)):
+            with self.assertRaises(R.RuleError, msg=require):
+                arith(require, inputs)
+        # money meets neither an integer nor a time
+        for require in ("m + a == m", "a + m == m", "m - t == m", "t + m == t"):
+            with self.assertRaises(R.RuleError, msg=require):
+                money_law("x-input m money\nx-input a integer\nx-input t time\n"
+                          f"require r: {require}\nexample {{\"m\": \"1 JPY\", \"a\": 0, \"t\": 0}}\n")
+        # `half` is a function name, not a name
+        with self.assertRaises(R.RuleError):
+            R.parse("kind predicate\nx-input half integer\nrequire r: half == 0\nexample {\"half\": 0}\n")
+
+
+class ComposedSemantics(unittest.TestCase):
+    """The semantics identifier composed from the optional features a law uses:
+    money, then arithmetic, each folded as (its pin, (label, identifier)) over RULE_SEMANTICS_ID;
+    a kind that wraps expressions folds its pin last. The pins and constants are read from
+    alice-lol/src/rule_law.rs; the fold here is written from law_id.rs's fold_semantics_pins."""
+
+    @classmethod
+    def setUpClass(cls):
+        import rule_law_ids
+        cls.sem = rule_law_ids.semantics(rule_law_ids.RUST.read_text(encoding="utf-8"))
+
+    def test_without_arithmetic_it_is_every_recorded_constant(self):
+        sem, n = self.sem, 0
+        for kind, feats, key in (("predicate", (), "rule"), ("machine", (), "rule"), ("table", (), "table"),
+                                 ("predicate", ("money",), "money_rule"), ("table", ("money",), "money_table"),
+                                 ("procedure", (), "procedure"), ("memory", (), "memory"),
+                                 ("contract", ("money",), "contract")):
+            self.assertEqual(R.composed_semantics(sem, kind, feats), sem[key], (kind, feats))
+            n += 1
+        self.assertEqual(n, 8)  # compared, not skipped
+
+    def test_money_then_arithmetic_and_not_the_swapped_order(self):
+        sem, pins = self.sem, self.sem["pins"]
+        fold = R.fold_semantics_pins
+        money = fold([pins["money"][:2], (R.RULE_LABEL, sem["rule"])])
+        ruled = fold([pins["arithmetic"][:2], (pins["money"][2], money)])
+        arith = fold([pins["arithmetic"][:2], (R.RULE_LABEL, sem["rule"])])
+        swapped = fold([pins["money"][:2], (pins["arithmetic"][2], arith)])
+        self.assertEqual(R.composed_semantics(sem, "predicate", ("money", "arithmetic")), ruled)
+        self.assertNotEqual(ruled, swapped)
+        self.assertEqual(money, sem["money_rule"])
+
+    def test_arithmetic_moves_the_semantics_of_each_kind_that_allows_it(self):
+        sem = self.sem
+        for kind, key in (("predicate", "rule"), ("table", "table"), ("memory", "memory")):
+            self.assertNotEqual(R.composed_semantics(sem, kind, ("arithmetic",)), sem[key], kind)
+
+    def test_a_law_with_arithmetic_is_hashed_under_the_composed_semantics(self):
+        sem = self.sem
+        plain = R.parse("kind predicate\nx-input a integer\nrequire r: a >= 0\nexample {\"a\": 1}\n", sem)
+        arith = R.parse("kind predicate\nx-input a integer\nrequire r: a + 0 >= 0\nexample {\"a\": 1}\n", sem)
+        self.assertNotIn("arithmetic", plain["uses"])
+        self.assertIn("arithmetic", arith["uses"])
+        head = lambda ident: ("domain d\nedition e1\nsupersedes first\neffective 0\n"
+                              f"semantics {ident.hex()}\n")
+        body = "kind predicate\nx-input a integer\nrequire r: half(a) >= 0\nexample {\"a\": 1}\n"
+        R.parse(head(R.composed_semantics(sem, "predicate", ("arithmetic",))) + body, sem)
+        with self.assertRaises(R.RuleError):  # the edition names the semantics without arithmetic
+            R.parse(head(sem["rule"]) + body, sem)
+
+
+class NoMoneyKinds(unittest.TestCase):
+    """conformance/TASK.md: a procedure, a memory and a statute have no money"""
+
+    def test_memory_and_procedure_refuse_money(self):
+        table = R.parse(CURRENCIES, SEM)
+        cid = R.law_id(table, SEM).hex()
+        memory = "kind memory\ncategory emotion\nformed 3\n"
+        R.parse(memory, SEM)  # each refusal below is the money alone
+        R.parse(PERMIT, SEM)
+        for text in (memory + "x-input a money\n", memory + "const c money = 1 JPY\n",
+                     f"currencies {cid}\n" + memory,
+                     PERMIT.replace("kind procedure\n", "kind procedure\nconst c money = 1 JPY\n"),
+                     PERMIT.replace("kind procedure\n", f"kind procedure\ncurrencies {cid}\n")):
+            with self.assertRaises(R.RuleError, msg=text[:60]):
+                R.parse(text, SEM, currencies=table)
+
+
 class Money(unittest.TestCase):
     """conformance/TASK.md: money (exact minor units, a currency from the currency table)"""
 
