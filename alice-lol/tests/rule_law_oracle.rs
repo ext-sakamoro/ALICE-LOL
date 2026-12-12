@@ -1912,3 +1912,18 @@ fn a_law_with_arithmetic_is_hashed_and_read_under_the_composed_semantics() {
         "an edition with arithmetic names the composed semantics"
     );
 }
+
+/// conformance/TASK.md "Machine": a machine expression has no arithmetic; each case is the
+/// arithmetic alone, the same file with the bare guard reads
+#[test]
+fn a_machine_has_no_arithmetic() {
+    let machine = "kind machine\nstate a initial\nevent go guard ok\non go from a to a when ok\n";
+    assert!(rule_law_from_file(machine).is_ok());
+    let mut refused = 0;
+    for extra in [" and 1 + 1 == 2", " and half(2) == 1", " and 3 - 1 == 2"] {
+        let bad = machine.replace("when ok", &format!("when ok{extra}"));
+        assert!(rule_law_from_file(&bad).is_err(), "{bad:?}");
+        refused += 1;
+    }
+    assert_eq!(refused, 3);
+}

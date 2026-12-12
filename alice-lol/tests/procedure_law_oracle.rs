@@ -245,3 +245,17 @@ fn a_procedure_has_no_money() {
         assert!(why.to_string().contains("no money"), "{why}");
     }
 }
+
+/// conformance/TASK.md "Machine": a procedure's lines are those of a machine, so it has no
+/// arithmetic; each case is the arithmetic alone
+#[test]
+fn a_procedure_has_no_arithmetic() {
+    assert!(rule_law_from_file(PERMIT).is_ok());
+    let mut refused = 0;
+    for extra in [" and 1 + 1 == 2", " and half(2) == 1", " and 3 - 1 == 2"] {
+        let bad = PERMIT.replace("when complete", &format!("when complete{extra}"));
+        assert!(rule_law_from_file(&bad).is_err(), "{bad:?}");
+        refused += 1;
+    }
+    assert_eq!(refused, 3);
+}

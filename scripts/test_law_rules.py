@@ -595,6 +595,23 @@ class NoMoneyKinds(unittest.TestCase):
                 R.parse(text, SEM, currencies=table)
 
 
+class NoArithmeticKinds(unittest.TestCase):
+    """conformance/TASK.md "Machine": a machine expression, and so a procedure's, has no arithmetic;
+    each case is the arithmetic alone, the same file with the bare guard reads"""
+
+    MACHINE = "kind machine\nstate a initial\nevent go guard ok\non go from a to a when ok\n"
+
+    def test_machine_and_procedure_refuse_arithmetic(self):
+        n = 0
+        for base, guard in ((self.MACHINE, "when ok"), (PERMIT, "when complete")):
+            R.parse(base, SEM)
+            for extra in (" and 1 + 1 == 2", " and half(2) == 1", " and 3 - 1 == 2"):
+                with self.assertRaises(R.RuleError, msg=extra):
+                    R.parse(base.replace(guard, guard + extra, 1), SEM)
+                n += 1
+        self.assertEqual(n, 6)
+
+
 class Money(unittest.TestCase):
     """conformance/TASK.md: money (exact minor units, a currency from the currency table)"""
 
