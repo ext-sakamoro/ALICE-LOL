@@ -221,7 +221,7 @@ pub const MONEY_SEMANTICS_ID: [u8; 32] =
 /// ([`arithmetic_semantics_fingerprints`]); the oracle recomputes it.
 pub const ARITHMETIC_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[(
     "rule arithmetic: integers and times added and subtracted exactly, a result outside -(2^53 - 1) to 2^53 - 1 rejects, time - time is an integer, half floors toward minus infinity",
-    hex32("0000000000000000000000000000000000000000000000000000000000000000"),
+    hex32("d1c2e525403acb71c1cb04dd3e43108bee03c7cb27c1b2cc942cb31023b1d344"),
 )];
 
 /// The semantics identifier a law is evaluated and hashed under, composed from the optional

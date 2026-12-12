@@ -337,6 +337,16 @@ class = "local"
 reason = "RFC 8259 JSON, a format a standard fixes and no Law-bearing crate's release defines; the values are measurements whose meaning this crate's audit law states (the law is named by its law_id)"
 
 [[entry]]
+path = "alice_lol::law_input::json_text"
+class = "local"
+reason = "RFC 8259 JSON string text, a format a standard fixes; it writes the conformance answer line, the same form parse_json reads"
+
+[[entry]]
+path = "alice_lol::law_input::write_json"
+class = "local"
+reason = "RFC 8259 JSON text of an already evaluated answer; the form is fixed by the standard and by the conformance answer line, not by a Law-bearing crate's release"
+
+[[entry]]
 path = "alice_lol::law_input::read"
 class = "local"
 reason = "an x-input name, looked up in an already parsed value"

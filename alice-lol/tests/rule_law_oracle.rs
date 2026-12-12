@@ -7,6 +7,7 @@
 //! scored by `conformance/run_conformance.py --only-rule-laws` against
 //! `examples/rule_conformance.rs`.
 
+use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use alice_lol::law_id::LOL_SEMANTICS_ID;
@@ -1642,10 +1643,11 @@ fn arith_with(
     inputs: &[(&str, &str)],
     example: Option<&str>,
 ) -> Result<alice_lol::rule_law::RuleLaw, String> {
-    let decl: String = inputs
-        .iter()
-        .map(|(n, ty)| format!("x-input {n} {ty}\n"))
-        .collect();
+    let decl = inputs.iter().fold(String::new(), |mut acc, (n, ty)| {
+        // String への write は失敗しない
+        let _ = writeln!(acc, "x-input {n} {ty}");
+        acc
+    });
     let zeros: Vec<String> = inputs.iter().map(|(n, _)| format!("\"{n}\": 0")).collect();
     let ex = example.map_or_else(|| format!("{{{}}}", zeros.join(", ")), str::to_owned);
     let text = format!("kind predicate\n{decl}require r: {require}\nexample {ex}\n");
