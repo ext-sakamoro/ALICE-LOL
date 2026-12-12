@@ -1835,12 +1835,17 @@ fn without_arithmetic_the_composed_semantics_is_every_recorded_constant() {
 #[test]
 fn the_arithmetic_semantics_are_their_own_and_measured() {
     use alice_lol::rule_law::{arithmetic_semantics_fingerprints, ARITHMETIC_SEMANTICS_PINS};
-    // an unrecorded (all-zero) pin never passes
-    for (name, pin) in ARITHMETIC_SEMANTICS_PINS {
-        assert_ne!(*pin, [0u8; 32], "{name}: the pin is not recorded");
-    }
     let measured = arithmetic_semantics_fingerprints();
     assert_eq!(measured.len(), ARITHMETIC_SEMANTICS_PINS.len());
+    // an unrecorded (all-zero) pin never passes; the message carries the measured value
+    for ((_, got), (name, pin)) in measured.iter().zip(ARITHMETIC_SEMANTICS_PINS) {
+        assert_ne!(
+            *pin,
+            [0u8; 32],
+            "{name}: the pin is not recorded; this reader measures {}",
+            hex(*got)
+        );
+    }
     for ((name, got), (pin_name, pin)) in measured.iter().zip(ARITHMETIC_SEMANTICS_PINS) {
         assert_eq!(name, pin_name);
         assert_eq!(hex(*got), hex(*pin), "{name}: record the measured value");
