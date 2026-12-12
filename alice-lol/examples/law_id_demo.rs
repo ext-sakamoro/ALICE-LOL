@@ -187,6 +187,25 @@ fn money_and_statute_semantics() {
         hex(&fold_semantics_pins(r::MONEY_TABLE_SEMANTICS_PINS)),
         hex(&r::MONEY_TABLE_SEMANTICS_ID)
     );
+    println!("\n=== 整数と時刻の算術の意味論 (conformance/TASK.md の probe を測る) ===");
+    for ((name, id), (_, m)) in r::ARITHMETIC_SEMANTICS_PINS
+        .iter()
+        .zip(&r::arithmetic_semantics_fingerprints())
+    {
+        println!("  pin {name}");
+        println!("      {}  測り直し {}", hex(id), hex(m));
+    }
+    for kind in [
+        r::RuleKind::Predicate,
+        r::RuleKind::Table,
+        r::RuleKind::Memory,
+    ] {
+        println!(
+            "  {kind:?}: 算術なし {}  算術あり {}",
+            hex(&r::composed_semantics(kind, false, false)),
+            hex(&r::composed_semantics(kind, false, true))
+        );
+    }
     println!("\n=== 法令の Law (kind statute) の意味論 ===");
     for ((name, id), (_, m)) in r::STATUTE_SEMANTICS_PINS
         .iter()

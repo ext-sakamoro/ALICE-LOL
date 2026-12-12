@@ -16,6 +16,7 @@
 //! not an object, `inputs` that is not an object or a missing input exits with status 2 and
 //! writes nothing on standard output; so does a law whose call this build does not have.
 
+use std::fmt::Write as _;
 use std::io::Read as _;
 use std::path::PathBuf;
 use std::process::ExitCode;

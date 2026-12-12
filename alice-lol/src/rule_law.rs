@@ -225,10 +225,12 @@ pub const ARITHMETIC_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[(
 )];
 
 /// The semantics identifier a law is evaluated and hashed under, composed from the optional
-/// features it uses (the features in a fixed order, money then arithmetic, each folded
-/// as (its pin, (the label of what it folds over, that identifier)) over the expression
-/// semantics [`RULE_SEMANTICS_ID`]; a kind that wraps expressions (table, procedure, memory,
-/// contract) folds its own pin over the result last)
+/// features it uses
+///
+/// The features come in a fixed order, money then arithmetic, each folded as (its pin, (the
+/// label of what it folds over, that identifier)) over the expression semantics
+/// [`RULE_SEMANTICS_ID`]; a kind that wraps expressions (table, procedure, memory, contract)
+/// folds its own pin over the result last.
 ///
 /// Without arithmetic this is the recorded constant of the kind ([`RULE_SEMANTICS_ID`],
 /// [`TABLE_SEMANTICS_ID`], [`MONEY_SEMANTICS_ID`], [`MONEY_TABLE_SEMANTICS_ID`],
@@ -259,8 +261,21 @@ pub fn composed_semantics(kind: RuleKind, money: bool, arithmetic: bool) -> [u8;
     wrap.map_or(id, |pin| fold_semantics_pins(&[pin, (label, id)]))
 }
 
-/// The label an identifier composed with arithmetic is folded under ("rule <feature> (<FEATURE>_SEMANTICS_ID)")
+/// The label an identifier composed with arithmetic is folded under (the form
+/// `rule <feature> (<FEATURE>_SEMANTICS_ID)`)
 const ARITHMETIC_LABEL: &str = "rule arithmetic (ARITHMETIC_SEMANTICS_ID)";
+
+/// An edition names the semantics the law is evaluated under: checked once the body is read,
+/// since whether a law uses arithmetic is known only from its typed expressions
+fn check_edition_semantics(law: RuleLaw) -> Result<RuleLaw, RuleLawError> {
+    match law.edition() {
+        Some(ed) if *ed.semantics() != law.semantics_id() => Err(err(
+            0,
+            "`semantics`: written against a semantics this reader does not evaluate",
+        )),
+        _ => Ok(law),
+    }
+}
 
 /// The semantics of a law of `kind`: the recorded constant without arithmetic, else composed
 fn semantics_of(kind: RuleKind, money: bool, arithmetic: bool) -> [u8; 32] {
@@ -1020,9 +1035,7 @@ impl Parser<'_> {
             // time - integer, time - time; no other pair reads
             let ty = match (plus, &e.1, &r.1) {
                 (_, Ty::Integer, Ty::Integer) | (false, Ty::Time, Ty::Time) => Ty::Integer,
-                (true, Ty::Time, Ty::Integer)
-                | (true, Ty::Integer, Ty::Time)
-                | (false, Ty::Time, Ty::Integer) => Ty::Time,
+                (_, Ty::Time, Ty::Integer) | (true, Ty::Integer, Ty::Time) => Ty::Time,
                 (_, a, b) => {
                     return self.fail(format!(
                         "`{}` is not defined on {} and {}",
@@ -1186,9 +1199,8 @@ impl Parser<'_> {
         self.depth -= 1;
         let tys: Vec<&Ty> = args.iter().map(|a| &a.1).collect();
         let ty = match (f, tys.as_slice()) {
-            (Func::Len, [Ty::Text | Ty::Bytes]) => Ty::Integer,
+            (Func::Len, [Ty::Text | Ty::Bytes]) | (Func::Half, [Ty::Integer]) => Ty::Integer,
             (Func::Prefix, [Ty::Bytes, Ty::Integer]) | (Func::Utf8, [Ty::Text]) => Ty::Bytes,
-            (Func::Half, [Ty::Integer]) => Ty::Integer,
             (Func::HmacSha256, [Ty::Bytes, Ty::Bytes]) => {
                 if !matches!(
                     self.scope,
@@ -2187,15 +2199,7 @@ pub fn rule_law_from_file_with(
             RuleLaw::Memory(memory::read_memory(&ls, edition)?)
         }
     };
-    if let Some(ed) = law.edition() {
-        if *ed.semantics() != law.semantics_id() {
-            return Err(err(
-                0,
-                "`semantics`: written against a semantics this reader does not evaluate",
-            ));
-        }
-    }
-    Ok(law)
+    check_edition_semantics(law)
 }
 
 #[allow(clippy::too_many_lines)]
@@ -3381,9 +3385,11 @@ pub const ARITHMETIC_PROBE_REQUESTS: &[&str] = &[
     r#"{"a": 0, "b": 0, "s": 0, "d": 0, "t": -9007199254740991, "u": 1, "tp": -9007199254740991, "tm": -9007199254740991, "sp": 0, "h": 0}"#,
 ];
 
-/// An answer as conformance/TASK.md "The measured arithmetic semantics" writes it: the outputs with
-/// nothing left to the writer, a rejection without its reason (reasons are not compared). The probe
-/// never makes an error of the request; one is written `{"error": ""}`
+/// An answer as conformance/TASK.md "The measured arithmetic semantics" writes it
+///
+/// The outputs are written with nothing left to the writer, a rejection without its reason
+/// (reasons are not compared). The probe never makes an error of the request; one is written
+/// `{"error": ""}`.
 #[must_use]
 pub fn wire_line(answer: &Answer) -> String {
     match answer {
@@ -3398,10 +3404,12 @@ pub fn wire_line(answer: &Answer) -> String {
     }
 }
 
-/// The measured value of the pin of [`ARITHMETIC_SEMANTICS_PINS`]: the SHA-256 of the answers of
-/// [`ARITHMETIC_PROBE_LAW`] to [`ARITHMETIC_PROBE_REQUESTS`], each written `<request> -> <`[`wire_line`]`>`
-/// and a line feed. The text is the contract's, so the reference implementation measures the same
-/// value (scripts/rule_law_ids.py --check compares it with the pin)
+/// The measured value of the pin of [`ARITHMETIC_SEMANTICS_PINS`]
+///
+/// It is the SHA-256 of the answers of [`ARITHMETIC_PROBE_LAW`] to [`ARITHMETIC_PROBE_REQUESTS`],
+/// each written as the request, ` -> `, its [`wire_line`] and a line feed. The text is the
+/// contract's, so the reference implementation measures the same value (`scripts/rule_law_ids.py
+/// --check` compares it with the pin).
 #[must_use]
 pub fn arithmetic_semantics_fingerprints() -> Vec<(&'static str, [u8; 32])> {
     vec![(
