@@ -43,6 +43,20 @@ def semantics(rust_src: str) -> dict[str, bytes]:
         if not m:
             raise SystemExit(f"{RUST}: no `pub const {name}: [u8; 32] = hex32(\"<64 hex>\");`")
         out[key] = bytes.fromhex(m.group(1))
+    # the measured pins the composed semantics folds (law_rules.composed_semantics)
+    pins = {}
+    for key, name in (("money", "MONEY_SEMANTICS_PINS"), ("arithmetic", "ARITHMETIC_SEMANTICS_PINS"),
+                      ("table", "TABLE_SEMANTICS_PINS"), ("procedure", "PROCEDURE_SEMANTICS_PINS"),
+                      ("memory", "MEMORY_SEMANTICS_PINS"), ("contract", "CONTRACT_SEMANTICS_PINS")):
+        m = re.search(rf"pub const {name}: &\[\(&str, \[u8; 32\]\)\] = &\[\s*\(\s*\"([^\"]+)\",\s*"
+                      rf"hex32\(\"([0-9a-f]{{64}})\"\)", rust_src)
+        if not m:
+            raise SystemExit(f"{RUST}: no first pin of `{name}`")
+        pins[key] = (m.group(1), bytes.fromhex(m.group(2)))
+    for f, label in (("money", "rule money (MONEY_SEMANTICS_ID)"),
+                     ("arithmetic", "rule arithmetic (ARITHMETIC_SEMANTICS_ID)")):
+        pins[f] = pins[f] + (label,)
+    out["pins"] = pins
     return out
 
 
@@ -86,7 +100,7 @@ def render(root: Path, sem: dict[str, bytes]) -> str:
     rows.sort()
     if not rows:
         raise SystemExit("no rule law under laws/ (compared nothing)")
-    head = "".join(f"semantics {k} {v.hex()}\n" for k, v in sorted(sem.items()))
+    head = "".join(f"semantics {k} {v.hex()}\n" for k, v in sorted(sem.items()) if isinstance(v, bytes))
     return HEADER + head + "".join(r + "\n" for r in rows)
 
 

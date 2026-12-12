@@ -32,11 +32,16 @@ MAX_EXPRESSION_DEPTH = LIMITS["expression_depth"]  # each parenthesised group, `
 MAX_NUMERAL_CHARS = LIMITS["numeral_chars"]  # -2^127 has 40; a longer numeral is out of range
 MAX_JSON_DEPTH = LIMITS["json_depth"]  # of the example's JSON, the object itself is level 1
 NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
-FUNCTIONS = {"len", "prefix", "utf8", "hmac_sha256"}
+FUNCTIONS = {"len", "prefix", "utf8", "hmac_sha256", "half"}
 RESERVED = {"true", "false", "and", "or", "not", "state", "mode", "shape"} | FUNCTIONS
 PEOPLE = {"law", "claim", "source", "verdict", "oracle"}
 SCALARS = {"integer", "time", "text", "bytes", "bool", "money"}
 MONEY_MIN, MONEY_MAX = -(2 ** 127), 2 ** 127 - 1  # an amount of minor units fits an i128
+INT_MAX = 2 ** 53 - 1  # an integer and a time are at most this in magnitude (TASK.md, Types of values)
+# `+` / `-` on integers and times: (left, right) -> result (TASK.md, Predicate)
+ARITH = {("+", "integer", "integer"): "integer", ("-", "integer", "integer"): "integer",
+         ("+", "time", "integer"): "time", ("+", "integer", "time"): "time",
+         ("-", "time", "integer"): "time", ("-", "time", "time"): "integer"}
 MONEY = re.compile(r"(0|-?[1-9][0-9]*) ([A-Z]{3})\Z")
 EXPONENT = re.compile(r"e[0-9]+\Z")
 INT_TEXT = re.compile(r"(0|-?[1-9][0-9]*)\Z")
@@ -374,10 +379,14 @@ def _typeof(e, uses):
         _same_currency(e[2], e[3])
         return "bool"
     if k in ("+", "-"):
-        if _typeof(e[1], uses) != "money" or _typeof(e[2], uses) != "money":
-            raise RuleError(f"`{k}` adds money")
-        _same_currency(e[1], e[2])
-        return "money"
+        a, b = _typeof(e[1], uses), _typeof(e[2], uses)
+        if a == "money" and b == "money":
+            _same_currency(e[1], e[2])
+            return "money"
+        if (k, a, b) not in ARITH:
+            raise RuleError(f"`{k}` is not defined on {a} and {b}")
+        uses.add("arithmetic")  # the law is evaluated under the arithmetic semantics
+        return ARITH[(k, a, b)]
     if k == "++":
         if _typeof(e[1], uses) != "bytes" or _typeof(e[2], uses) != "bytes":
             raise RuleError("`++` joins bytes")
@@ -386,13 +395,16 @@ def _typeof(e, uses):
         name, args = e[1], e[2]
         ts = [_typeof(a, uses) for a in args]
         want = {"len": None, "prefix": ["bytes", "integer"], "utf8": ["text"],
-                "hmac_sha256": ["bytes", "bytes"]}[name]
+                "hmac_sha256": ["bytes", "bytes"], "half": ["integer"]}[name]
         if name == "len":
             if len(ts) != 1 or ts[0] not in ("text", "bytes"):
                 raise RuleError("`len` takes one text or bytes")
             return "integer"
         if ts != want:
             raise RuleError(f"`{name}` takes {', '.join(want)}, got {', '.join(ts)}")
+        if name == "half":
+            uses.add("arithmetic")
+            return "integer"
         if name == "hmac_sha256" and "hmac_sha256" not in uses:
             raise RuleError("`hmac_sha256` is called without `use alice-sign hmac_sha256`")
         return "bytes"
@@ -529,8 +541,50 @@ def _time_literal(tok, n):
     return int(tok)
 
 
-def _kind_semantics(semantics, kind, money):
-    """The semantics identifier a law of `kind`, with or without money, is evaluated under"""
+# The composed semantics identifier: the optional features a law uses, in
+# this fixed order, are folded one by one over the expression semantics (RULE_SEMANTICS_ID),
+# each as (its measured pin, (the label of what it folds over, that identifier)); a kind that
+# wraps the expressions (table, procedure, memory, contract) folds its own pin over the result
+# last. Without arithmetic this gives the recorded constants (RULE / TABLE / MONEY / ...).
+SEMANTICS_FEATURES = ("money", "arithmetic")
+RULE_LABEL = "rule expressions and inputs (RULE_SEMANTICS_ID)"
+WRAPPING_KINDS = ("table", "procedure", "memory", "contract")
+
+
+def fold_semantics_pins(pins) -> bytes:
+    """alice_lol::law_id::fold_semantics_pins: the domain, `lol.semantics`, then per pin its
+    name (length as u64 little-endian, then the UTF-8 bytes) and its 32 bytes"""
+    h = hashlib.sha256(b"alice-zip/law-id/v1" + b"lol.semantics")
+    for name, ident in pins:
+        b = name.encode("utf-8")
+        h.update(len(b).to_bytes(8, "little") + b + ident)
+    return h.digest()
+
+
+def composed_semantics(semantics, kind, features) -> bytes:
+    """The semantics identifier of a law of `kind` that uses `features` (a subset of
+    SEMANTICS_FEATURES); `semantics["pins"]` holds, per feature, (pin name, pin, label) and,
+    per wrapping kind, (pin name, pin)"""
+    pins = semantics["pins"]
+    label, ident = RULE_LABEL, semantics["rule"]
+    for f in SEMANTICS_FEATURES:
+        if f in features:
+            name, pin, flabel = pins[f]
+            label, ident = flabel, fold_semantics_pins([(name, pin), (label, ident)])
+    if kind in WRAPPING_KINDS:
+        ident = fold_semantics_pins([pins[kind], (label, ident)])
+    return ident
+
+
+def _features(law) -> tuple:
+    return tuple(f for f, on in (("money", law.get("currencies") is not None or law["kind"] == "contract"),
+                                 ("arithmetic", "arithmetic" in law["uses"])) if on)
+
+
+def _kind_semantics(semantics, kind, money, arithmetic=False):
+    """The semantics identifier a law of `kind`, with or without money and arithmetic, is evaluated under"""
+    if arithmetic:
+        return composed_semantics(semantics, kind, ("money",) * money + ("arithmetic",))
     if kind in ("statute", "procedure", "contract", "memory"):
         return semantics[kind]
     return semantics[("money_" if money else "") + ("table" if kind == "table" else "rule")]
@@ -573,9 +627,16 @@ def _edition(lines, semantics, kind, money=False):
     if len(w) != 1 or not ID_HEX.match(w[0]):
         raise RuleError(f"line {n}: `semantics <64 lower-case hex>`")
     ed["semantics"] = bytes.fromhex(w[0])
-    if semantics is not None and ed["semantics"] != _kind_semantics(semantics, kind, money):
-        raise RuleError(f"line {n}: written against the semantics {w[0]}, which this reader does not evaluate")
     return ed, rest
+
+
+def _check_semantics(ed, semantics, kind, money, arithmetic):
+    """An edition is read only under the semantics it names (TASK.md "Editions of a rule set");
+    checked after the body is read, since arithmetic is known only from the typed expressions"""
+    if ed is not None and semantics is not None \
+            and ed["semantics"] != _kind_semantics(semantics, kind, money, arithmetic):
+        raise RuleError(f"`semantics {ed['semantics'].hex()}`: written against a semantics "
+                        "this reader does not evaluate")
 
 
 def _uses_money(law) -> bool:
@@ -694,6 +755,7 @@ def parse(text: str, semantics: dict[str, bytes] | None = None, currencies: dict
         raise RuleError(f"a {kind} law has no money")
     if kind == "memory" and _uses_money(law):
         raise RuleError("a memory law has no money")
+    _check_semantics(law["edition"], semantics, kind, money, "arithmetic" in law["uses"])
     _bind_currencies(law, clines[0] if clines else None, currencies, semantics)
     if kind == "contract":
         codes = {o["currency"] for o in law["obligations"]}
@@ -926,7 +988,7 @@ def _memory(law, lines, declare):
                     raise RuleError(f"`{name}.{field}`: no such field")
                 return ("ref", dict(ty[1])[field], name, field)
             e = _Parser(src, atom).parse()
-            if _typeof(e, set()) != "bool":
+            if _typeof(e, law["uses"]) != "bool":
                 raise RuleError(f"line {n}: `{src}` is not a boolean")
             law["recall"] = e
         elif head == "line":
@@ -1118,8 +1180,7 @@ def _machine(law, lines, declare):
         p = _Parser(src, atom_for(guards))
         # `state == s` / `mode == v`: rewrite the two words into nodes before parsing
         e = _machine_expr(p, states, modes, law["modes"] is not None)
-        _typeof(e, set())
-        if _typeof(e, set()) != "bool":
+        if _typeof(e, law["uses"]) != "bool":
             raise RuleError(f"`{src}` is not a boolean")
         return e
 
@@ -1301,7 +1362,7 @@ def _table(law, lines, declare):
                     raise RuleError(f"`{name}.{field}`: no such field")
                 return ("ref", dict(ty[1])[field], name, field)
             e = _Parser(src, atom).parse()
-            if _typeof(e, set()) != "bool":
+            if _typeof(e, law["uses"]) != "bool":
                 raise RuleError(f"line {n}: `{src}` is not a boolean")
             law["rows"].append((label, value, e))
         elif head == "otherwise":
@@ -1376,6 +1437,7 @@ def resolve(previous: str, delta: str, semantics: dict[str, bytes],
     ed, ops = _edition(_lines(delta), semantics, prev["kind"], prev["currencies"] is not None)
     if ed is None:
         raise RuleError("a delta has the five header lines")
+    _check_semantics(ed, semantics, prev["kind"], prev["currencies"] is not None, "arithmetic" in prev["uses"])
     if ed["domain"] != prev["edition"]["domain"]:
         raise RuleError(f"the delta is in domain {ed['domain']}, the superseded edition in {prev['edition']['domain']}")
     if ed["supersedes"] != law_id(prev, semantics):
@@ -1549,7 +1611,8 @@ def law_id(law: dict, semantics: dict[str, bytes]) -> bytes:
     kind = law["kind"]
     ed = law.get("edition")
     tag = LAW_KINDS[kind] if ed is None else f"lol.law.{ed['domain']}.{kind}/v1".encode()
-    h = _LawId(tag, _kind_semantics(semantics, kind, law.get("currencies") is not None))
+    h = _LawId(tag, _kind_semantics(semantics, kind, law.get("currencies") is not None,
+                                    "arithmetic" in law["uses"]))
     if ed is not None:
         h = h.text("edition").text(ed["name"]).u32(int(ed["supersedes"] is not None))
         if ed["supersedes"] is not None:
@@ -1790,6 +1853,11 @@ def _eval(e, env, bug=None):
         return _eval(e[1], env, bug) + _eval(e[2], env, bug)
     if k in ("+", "-"):
         a, b = _eval(e[1], env, bug), _eval(e[2], env, bug)
+        if not isinstance(a, Money):
+            v = a + b if k == "+" else a - b
+            if not -INT_MAX <= v <= INT_MAX:
+                raise _Rejected("an integer or a time outside -(2^53 - 1) to 2^53 - 1")
+            return v
         if a.currency != b.currency:
             raise _Rejected(f"money of {a.currency} and of {b.currency} meet")
         v = a.amount + b.amount if k == "+" else a.amount - b.amount
@@ -1814,6 +1882,8 @@ def _eval(e, env, bug=None):
             return args[0][:max(0, args[1])]
         if e[1] == "utf8":
             return args[0].encode("utf-8")
+        if e[1] == "half":
+            return args[0] // 2  # floor toward minus infinity
         if e[1] == "hmac_sha256":
             return hmac.new(args[0], args[1], hashlib.sha256).digest()
     raise ValueError(k)

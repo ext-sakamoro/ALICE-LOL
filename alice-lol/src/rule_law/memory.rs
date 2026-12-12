@@ -13,7 +13,7 @@ use alice_zip::law_id::LawIdHasher;
 use super::{
     err, fields, hash_consts, hash_inputs, id_hex, is_label, is_name, law_id_start, predicate_eval,
     read_inputs, rest_after, tokens, words, Answer, Edition, Expr, Json, Names, Parser,
-    RuleLawError, Scope, Tok, Ty, Value, MEMORY_SEMANTICS_ID, MEMORY_SEMANTICS_PINS, PEOPLE,
+    RuleLawError, Scope, Tok, Ty, Value, MEMORY_SEMANTICS_PINS, PEOPLE,
 };
 
 /// The kind tag of a memory law
@@ -90,12 +90,16 @@ impl MemoryLaw {
         )]))
     }
 
+    pub(super) fn uses_arithmetic(&self) -> bool {
+        self.recall.as_ref().is_some_and(super::uses_arithmetic)
+    }
+
     pub(super) fn law_id(&self) -> [u8; 32] {
         let mut h: LawIdHasher = hash_consts(
             law_id_start(
                 MEMORY_LAW_KIND,
                 "memory",
-                &MEMORY_SEMANTICS_ID,
+                &super::semantics_of(super::RuleKind::Memory, false, self.uses_arithmetic()),
                 self.edition.as_ref(),
             ),
             &self.consts,

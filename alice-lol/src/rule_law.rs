@@ -212,6 +212,65 @@ pub const MONEY_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[
 pub const MONEY_SEMANTICS_ID: [u8; 32] =
     hex32("36b1e7d02b3231a7cfa35c81b6a8c8a34818abb6e299cbc0e8d52067852f1c04");
 
+/// The semantics of integer and time arithmetic in a predicate, table or memory law
+/// `(name, fingerprint of that behaviour)`: `+` / `-` on integers and times and `half`
+/// (conformance/TASK.md "Predicate")
+///
+/// A law that uses it is hashed under [`composed_semantics`] with `arithmetic`, so adding it left
+/// the identifier of every law without it as it was. ⚠️ The value is measured
+/// ([`arithmetic_semantics_fingerprints`]); the oracle recomputes it.
+pub const ARITHMETIC_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[(
+    "rule arithmetic: integers and times added and subtracted exactly, a result outside -(2^53 - 1) to 2^53 - 1 rejects, time - time is an integer, half floors toward minus infinity",
+    hex32("0000000000000000000000000000000000000000000000000000000000000000"),
+)];
+
+/// The semantics identifier a law is evaluated and hashed under, composed from the optional
+/// features it uses (the features in a fixed order, money then arithmetic, each folded
+/// as (its pin, (the label of what it folds over, that identifier)) over the expression
+/// semantics [`RULE_SEMANTICS_ID`]; a kind that wraps expressions (table, procedure, memory,
+/// contract) folds its own pin over the result last)
+///
+/// Without arithmetic this is the recorded constant of the kind ([`RULE_SEMANTICS_ID`],
+/// [`TABLE_SEMANTICS_ID`], [`MONEY_SEMANTICS_ID`], [`MONEY_TABLE_SEMANTICS_ID`],
+/// [`PROCEDURE_SEMANTICS_ID`], [`MEMORY_SEMANTICS_ID`], [`CONTRACT_SEMANTICS_ID`]); the oracle
+/// checks every one. A statute has no expressions: [`STATUTE_SEMANTICS_ID`].
+#[must_use]
+pub fn composed_semantics(kind: RuleKind, money: bool, arithmetic: bool) -> [u8; 32] {
+    use crate::law_id::fold_semantics_pins;
+    if kind == RuleKind::Statute {
+        return STATUTE_SEMANTICS_ID;
+    }
+    let (mut label, mut id) = (TABLE_SEMANTICS_PINS[1].0, RULE_SEMANTICS_ID);
+    if money || kind == RuleKind::Contract {
+        id = fold_semantics_pins(&[MONEY_SEMANTICS_PINS[0], (label, id)]);
+        label = CONTRACT_SEMANTICS_PINS[1].0;
+    }
+    if arithmetic {
+        id = fold_semantics_pins(&[ARITHMETIC_SEMANTICS_PINS[0], (label, id)]);
+        label = ARITHMETIC_LABEL;
+    }
+    let wrap = match kind {
+        RuleKind::Table => Some(TABLE_SEMANTICS_PINS[0]),
+        RuleKind::Procedure => Some(PROCEDURE_SEMANTICS_PINS[0]),
+        RuleKind::Memory => Some(MEMORY_SEMANTICS_PINS[0]),
+        RuleKind::Contract => Some(CONTRACT_SEMANTICS_PINS[0]),
+        _ => None,
+    };
+    wrap.map_or(id, |pin| fold_semantics_pins(&[pin, (label, id)]))
+}
+
+/// The label an identifier composed with arithmetic is folded under ("rule <feature> (<FEATURE>_SEMANTICS_ID)")
+const ARITHMETIC_LABEL: &str = "rule arithmetic (ARITHMETIC_SEMANTICS_ID)";
+
+/// The semantics of a law of `kind`: the recorded constant without arithmetic, else composed
+fn semantics_of(kind: RuleKind, money: bool, arithmetic: bool) -> [u8; 32] {
+    if arithmetic {
+        composed_semantics(kind, money, true)
+    } else {
+        kind_semantics(kind, money)
+    }
+}
+
 /// The semantics of a table law with money: the order of its rows ([`TABLE_SEMANTICS_PINS`]'s
 /// first pin) and money ([`MONEY_SEMANTICS_ID`])
 pub const MONEY_TABLE_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[
@@ -602,6 +661,7 @@ enum Func {
     Prefix,
     Utf8,
     HmacSha256,
+    Half,
 }
 
 const FUNCTIONS: &[(&str, Func)] = &[
@@ -609,6 +669,7 @@ const FUNCTIONS: &[(&str, Func)] = &[
     ("prefix", Func::Prefix),
     ("utf8", Func::Utf8),
     ("hmac_sha256", Func::HmacSha256),
+    ("half", Func::Half),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -625,6 +686,10 @@ enum Expr {
     Cat(Box<Self>, Box<Self>),
     Add(Box<Self>, Box<Self>),
     Sub(Box<Self>, Box<Self>),
+    /// `+` on integers or times (an integer or a time), checked against [`MAX_INTEGER`]
+    IntAdd(Box<Self>, Box<Self>),
+    /// `-` on integers or times (an integer or a time), checked against [`MAX_INTEGER`]
+    IntSub(Box<Self>, Box<Self>),
     Call(Func, Vec<Self>),
 }
 
@@ -645,8 +710,9 @@ impl Expr {
             Self::Or(a, b) => b.hash(a.hash(h.str("or"))),
             Self::Cmp(op, a, b) => b.hash(a.hash(h.str("cmp").str(op.word()))),
             Self::Cat(a, b) => b.hash(a.hash(h.str("++"))),
-            Self::Add(a, b) => b.hash(a.hash(h.str("+"))),
-            Self::Sub(a, b) => b.hash(a.hash(h.str("-"))),
+            // the operator is hashed as written; its operands' types are in the inputs and constants
+            Self::Add(a, b) | Self::IntAdd(a, b) => b.hash(a.hash(h.str("+"))),
+            Self::Sub(a, b) | Self::IntSub(a, b) => b.hash(a.hash(h.str("-"))),
             Self::Call(f, args) => {
                 let name = FUNCTIONS
                     .iter()
@@ -937,18 +1003,43 @@ impl Parser<'_> {
             let plus = self.is_op("+");
             self.i += 1;
             let r = self.cat()?;
-            if e.1 != Ty::Money || r.1 != Ty::Money {
-                return self.fail("`+` and `-` add money");
+            if e.1 == Ty::Money && r.1 == Ty::Money {
+                self.same_currency(&e.0, &r.0)?;
+                let (a, b) = (Box::new(e.0), Box::new(r.0));
+                e = (
+                    if plus {
+                        Expr::Add(a, b)
+                    } else {
+                        Expr::Sub(a, b)
+                    },
+                    Ty::Money,
+                );
+                continue;
             }
-            self.same_currency(&e.0, &r.0)?;
+            // conformance/TASK.md "Predicate": integer ± integer, time + integer, integer + time,
+            // time - integer, time - time; no other pair reads
+            let ty = match (plus, &e.1, &r.1) {
+                (_, Ty::Integer, Ty::Integer) | (false, Ty::Time, Ty::Time) => Ty::Integer,
+                (true, Ty::Time, Ty::Integer)
+                | (true, Ty::Integer, Ty::Time)
+                | (false, Ty::Time, Ty::Integer) => Ty::Time,
+                (_, a, b) => {
+                    return self.fail(format!(
+                        "`{}` is not defined on {} and {}",
+                        if plus { "+" } else { "-" },
+                        a.word(),
+                        b.word()
+                    ))
+                }
+            };
             let (a, b) = (Box::new(e.0), Box::new(r.0));
             e = (
                 if plus {
-                    Expr::Add(a, b)
+                    Expr::IntAdd(a, b)
                 } else {
-                    Expr::Sub(a, b)
+                    Expr::IntSub(a, b)
                 },
-                Ty::Money,
+                ty,
             );
         }
         Ok(e)
@@ -1097,6 +1188,7 @@ impl Parser<'_> {
         let ty = match (f, tys.as_slice()) {
             (Func::Len, [Ty::Text | Ty::Bytes]) => Ty::Integer,
             (Func::Prefix, [Ty::Bytes, Ty::Integer]) | (Func::Utf8, [Ty::Text]) => Ty::Bytes,
+            (Func::Half, [Ty::Integer]) => Ty::Integer,
             (Func::HmacSha256, [Ty::Bytes, Ty::Bytes]) => {
                 if !matches!(
                     self.scope,
@@ -1137,6 +1229,7 @@ const RESERVED: &[&str] = &[
     "prefix",
     "utf8",
     "hmac_sha256",
+    "half",
 ];
 
 fn is_name(s: &str) -> bool {
@@ -2008,9 +2101,9 @@ pub fn rule_law_from_file_with(
     if kinds != 1 {
         return Err(err(0, "a rule law file has exactly one `kind` line"));
     }
-    // a law with money is evaluated under the money semantics (MONEY_SEMANTICS_PINS)
-    let money = ls.iter().any(|(_, l)| words(l)[0].0 == "currencies");
-    let (edition, ls) = read_edition(&ls, Some(kind_semantics(kind, money)))?;
+    // the semantics an edition names is checked once the body is read: whether the law uses
+    // arithmetic is known only from its typed expressions
+    let (edition, ls) = read_edition(&ls, None)?;
     let clines: Vec<&(usize, &str)> = ls
         .iter()
         .filter(|(_, l)| words(l)[0].0 == "currencies")
@@ -2054,7 +2147,7 @@ pub fn rule_law_from_file_with(
         .into_iter()
         .filter(|(_, l)| words(l)[0].0 != "currencies")
         .collect();
-    Ok(match kind {
+    let law = match kind {
         RuleKind::Machine => {
             let m = read_machine(&ls)?;
             if cur.is_some() || m.consts.iter().any(|(_, t, _)| *t == Ty::Money) {
@@ -2093,7 +2186,16 @@ pub fn rule_law_from_file_with(
             }
             RuleLaw::Memory(memory::read_memory(&ls, edition)?)
         }
-    })
+    };
+    if let Some(ed) = law.edition() {
+        if *ed.semantics() != law.semantics_id() {
+            return Err(err(
+                0,
+                "`semantics`: written against a semantics this reader does not evaluate",
+            ));
+        }
+    }
+    Ok(law)
 }
 
 #[allow(clippy::too_many_lines)]
@@ -2664,6 +2766,26 @@ impl RuleLaw {
         }
     }
 
+    /// The semantics identifier the law is evaluated and hashed under ([`composed_semantics`])
+    #[must_use]
+    pub fn semantics_id(&self) -> [u8; 32] {
+        match self {
+            Self::Machine(_) => RULE_SEMANTICS_ID,
+            Self::Procedure(_) => PROCEDURE_SEMANTICS_ID,
+            Self::Statute(_) => STATUTE_SEMANTICS_ID,
+            Self::Contract(_) => CONTRACT_SEMANTICS_ID,
+            Self::Predicate(p) => semantics_of(
+                RuleKind::Predicate,
+                p.currencies.is_some(),
+                p.uses_arithmetic(),
+            ),
+            Self::Table(t) => {
+                semantics_of(RuleKind::Table, t.currencies.is_some(), t.uses_arithmetic())
+            }
+            Self::Memory(m) => semantics_of(RuleKind::Memory, false, m.uses_arithmetic()),
+        }
+    }
+
     /// The identifier of the rule (module doc)
     #[must_use]
     pub fn law_id(&self) -> [u8; 32] {
@@ -2687,6 +2809,18 @@ fn hash_consts(mut h: LawIdHasher, consts: &[(String, Ty, Value)]) -> LawIdHashe
         h = v.hash(ty.hash(h.str(n)));
     }
     h
+}
+
+impl PredicateLaw {
+    fn uses_arithmetic(&self) -> bool {
+        self.requires.iter().any(|(_, e)| uses_arithmetic(e))
+    }
+}
+
+impl TableLaw {
+    fn uses_arithmetic(&self) -> bool {
+        self.rows.iter().any(|(_, _, e)| uses_arithmetic(e))
+    }
 }
 
 impl MachineLaw {
@@ -2886,6 +3020,39 @@ fn money_op(lhs: Value, rhs: Value, plus: bool) -> Result<Value, Stop> {
         .ok_or_else(|| Stop::Rejected("an amount outside -2^127 to 2^127 - 1".to_owned()))
 }
 
+/// `+` / `-` on integers and times: exact, a result outside -[`MAX_INTEGER`]..=[`MAX_INTEGER`]
+/// rejects the request (never wraps or clamps); the operands are within the range, so the i64
+/// sum cannot overflow
+fn int_op(lhs: Value, rhs: Value, plus: bool) -> Result<Value, Stop> {
+    let (Value::Int(a), Value::Int(b)) = (lhs, rhs) else {
+        unreachable!("typed: integers or times")
+    };
+    let v = if plus { a + b } else { a - b };
+    if v.abs() > MAX_INTEGER {
+        return Err(Stop::Rejected(
+            "an integer or a time outside -(2^53 - 1) to 2^53 - 1".to_owned(),
+        ));
+    }
+    Ok(Value::Int(v))
+}
+
+/// Whether an expression uses integer or time arithmetic (`+` / `-` on integers or times, or
+/// `half`): such a law is evaluated under the arithmetic semantics ([`composed_semantics`])
+fn uses_arithmetic(e: &Expr) -> bool {
+    match e {
+        Expr::IntAdd(..) | Expr::IntSub(..) | Expr::Call(Func::Half, _) => true,
+        Expr::Not(x) => uses_arithmetic(x),
+        Expr::And(a, b)
+        | Expr::Or(a, b)
+        | Expr::Cmp(_, a, b)
+        | Expr::Cat(a, b)
+        | Expr::Add(a, b)
+        | Expr::Sub(a, b) => uses_arithmetic(a) || uses_arithmetic(b),
+        Expr::Call(_, args) => args.iter().any(uses_arithmetic),
+        Expr::Lit(_) | Expr::Ref(..) | Expr::State(_) | Expr::Mode(_) | Expr::Guard(_) => false,
+    }
+}
+
 fn predicate_eval(expr: &Expr, env: &Env) -> Result<Value, Stop> {
     let sub = |x: &Expr| predicate_eval(x, env);
     let truth = |x: &Expr| -> Result<bool, Stop> { Ok(matches!(sub(x)?, Value::Bool(true))) };
@@ -2912,6 +3079,8 @@ fn predicate_eval(expr: &Expr, env: &Env) -> Result<Value, Stop> {
         },
         Expr::Add(lhs, rhs) => money_op(sub(lhs)?, sub(rhs)?, true)?,
         Expr::Sub(lhs, rhs) => money_op(sub(lhs)?, sub(rhs)?, false)?,
+        Expr::IntAdd(lhs, rhs) => int_op(sub(lhs)?, sub(rhs)?, true)?,
+        Expr::IntSub(lhs, rhs) => int_op(sub(lhs)?, sub(rhs)?, false)?,
         Expr::Cmp(op, lhs, rhs) => {
             let (left, right) = (sub(lhs)?, sub(rhs)?);
             if let (Value::Money(_, x), Value::Money(_, y)) = (&left, &right) {
@@ -2950,6 +3119,8 @@ fn predicate_eval(expr: &Expr, env: &Env) -> Result<Value, Stop> {
                     Value::Bytes(bytes[..keep].to_vec())
                 }
                 (Func::Utf8, [Value::Text(text)]) => Value::Bytes(text.as_bytes().to_vec()),
+                // floor toward minus infinity (div_euclid by a positive divisor)
+                (Func::Half, [Value::Int(n)]) => Value::Int(n.div_euclid(2)),
                 (Func::HmacSha256, [Value::Bytes(key), Value::Bytes(msg)]) => {
                     Value::Bytes(hmac(key, msg).map_err(|NotBuilt| Stop::NotBuilt)?)
                 }
@@ -3055,11 +3226,11 @@ impl PredicateLaw {
             law_id_start(
                 PREDICATE_LAW_KIND,
                 "predicate",
-                if self.currencies.is_some() {
-                    &MONEY_SEMANTICS_ID
-                } else {
-                    &RULE_SEMANTICS_ID
-                },
+                &semantics_of(
+                    RuleKind::Predicate,
+                    self.currencies.is_some(),
+                    self.uses_arithmetic(),
+                ),
                 self.edition.as_ref(),
             ),
             &self.consts,
@@ -3126,11 +3297,11 @@ impl TableLaw {
             law_id_start(
                 TABLE_LAW_KIND,
                 "table",
-                if self.currencies.is_some() {
-                    &MONEY_TABLE_SEMANTICS_ID
-                } else {
-                    &TABLE_SEMANTICS_ID
-                },
+                &semantics_of(
+                    RuleKind::Table,
+                    self.currencies.is_some(),
+                    self.uses_arithmetic(),
+                ),
                 self.edition.as_ref(),
             ),
             &self.consts,
@@ -3162,6 +3333,36 @@ fn digest_answers(law: &str, requests: &[&str]) -> [u8; 32] {
         h.update(format!("{r} -> {a:?}\n").as_bytes());
     }
     h.finalize().into()
+}
+
+/// The measured value of the pin of [`ARITHMETIC_SEMANTICS_PINS`]: the digest of the answers of
+/// a fixed predicate law with integer and time arithmetic to fixed requests (exact sums, both
+/// ends of the range and one past each, time - time, `half` of odd negatives, an operation `or`
+/// does not reach)
+#[must_use]
+pub fn arithmetic_semantics_fingerprints() -> Vec<(&'static str, [u8; 32])> {
+    let law = "kind predicate\nx-input a integer\nx-input b integer\nx-input t time\nx-input u time\n\
+         x-input go bool\nrequire sum: not go or a + b >= 0\nrequire diff: a - b <= a + 9007199254740991\n\
+         require moved: t + a - b >= u - u + t - b\nrequire span: t - u <= 9007199254740991\n\
+         require mid: half(a) + half(0 - a) <= 0\n\
+         example {\"a\": 1, \"b\": 0, \"t\": 0, \"u\": 0, \"go\": true}\n";
+    vec![(
+        ARITHMETIC_SEMANTICS_PINS[0].0,
+        digest_answers(
+            law,
+            &[
+                r#"{"a": 1, "b": 0, "t": 0, "u": 0, "go": true}"#,
+                r#"{"a": 9007199254740990, "b": 1, "t": 0, "u": 0, "go": true}"#,
+                r#"{"a": 9007199254740991, "b": 1, "t": 0, "u": 0, "go": true}"#,
+                r#"{"a": 9007199254740991, "b": 1, "t": 0, "u": 0, "go": false}"#,
+                r#"{"a": -9007199254740991, "b": 1, "t": 0, "u": 0, "go": false}"#,
+                r#"{"a": -7, "b": 0, "t": 10, "u": 17, "go": false}"#,
+                r#"{"a": 7, "b": 0, "t": 9007199254740991, "u": -1, "go": false}"#,
+                r#"{"a": 0, "b": 0, "t": -9007199254740991, "u": 1, "go": false}"#,
+                r#"{"a": 0, "b": 0, "t": 5, "u": 5, "go": false}"#,
+            ],
+        ),
+    )]
 }
 
 /// The measured value of every pin of [`MONEY_SEMANTICS_PINS`]
