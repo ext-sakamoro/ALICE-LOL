@@ -219,9 +219,14 @@ pub const MONEY_SEMANTICS_ID: [u8; 32] =
 /// A law that uses it is hashed under [`composed_semantics`] with `arithmetic`, so adding it left
 /// the identifier of every law without it as it was. ⚠️ The value is measured
 /// ([`arithmetic_semantics_fingerprints`]); the oracle recomputes it.
+///
+/// Unlike the pins of [`MONEY_SEMANTICS_PINS`], which hash the `Debug` form of this crate's answers
+/// and so are measured by this reader alone, this pin hashes the contract's answer lines
+/// ([`wire_line`]), so a second reader (`scripts/law_rules.py`) measures the same value from the
+/// contract text and the two are compared (`scripts/rule_law_ids.py --check`).
 pub const ARITHMETIC_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[(
     "rule arithmetic: integers and times added and subtracted exactly, a result outside -(2^53 - 1) to 2^53 - 1 rejects, time - time is an integer, half floors toward minus infinity",
-    hex32("d1c2e525403acb71c1cb04dd3e43108bee03c7cb27c1b2cc942cb31023b1d344"),
+    hex32("9f0079882c0cfe90d2518b6338299e54fd43af179398a9a16e6c1cb1f20ac4cd"),
 )];
 
 /// The semantics identifier a law is evaluated and hashed under, composed from the optional
@@ -3359,30 +3364,39 @@ pub const ARITHMETIC_PROBE_LAW: &str = concat!(
     "x-input s integer\n",
     "x-input d integer\n",
     "x-input tp time\n",
+    "x-input up time\n",
     "x-input tm time\n",
     "x-input sp integer\n",
     "x-input h integer\n",
     "require sum: a + b == s\n",
     "require diff: a - b == d\n",
     "require time_plus: t + a == tp\n",
-    "require plus_time: a + t == tp\n",
+    "require plus_time: b + u == up\n",
     "require time_minus: t - a == tm\n",
     "require span: t - u == sp\n",
     "require halved: half(a) == h\n",
-    "example {\"a\": 3, \"b\": 4, \"s\": 7, \"d\": -1, \"t\": 100, \"u\": 105, \"tp\": 103, \"tm\": 97, \"sp\": -5, \"h\": 1}\n",
+    "example {\"a\": 3, \"b\": 4, \"t\": 100, \"u\": 105, \"s\": 7, \"d\": -1, \"tp\": 103, \"up\": 109, \"tm\": 97, \"sp\": -5, \"h\": 1}\n",
 );
 
 /// The requests of conformance/TASK.md "The measured arithmetic semantics", in order
 pub const ARITHMETIC_PROBE_REQUESTS: &[&str] = &[
-    r#"{"a": 3, "b": 4, "s": 7, "d": -1, "t": 100, "u": 105, "tp": 103, "tm": 97, "sp": -5, "h": 1}"#,
-    r#"{"a": -7, "b": 2, "s": -5, "d": -9, "t": 10, "u": 17, "tp": 3, "tm": 17, "sp": -7, "h": -4}"#,
-    r#"{"a": 3, "b": 4, "s": 8, "d": -1, "t": 100, "u": 105, "tp": 103, "tm": 97, "sp": -5, "h": 1}"#,
-    r#"{"a": 9007199254740991, "b": 1, "s": 0, "d": 0, "t": 0, "u": 0, "tp": 0, "tm": 0, "sp": 0, "h": 0}"#,
-    r#"{"a": -9007199254740991, "b": 1, "s": -9007199254740990, "d": 0, "t": 0, "u": 0, "tp": 0, "tm": 0, "sp": 0, "h": 0}"#,
-    r#"{"a": 1, "b": 0, "s": 1, "d": 1, "t": 9007199254740991, "u": 0, "tp": 0, "tm": 0, "sp": 0, "h": 0}"#,
-    r#"{"a": 1, "b": 0, "s": 1, "d": 1, "t": -9007199254740991, "u": 0, "tp": -9007199254740990, "tm": 0, "sp": 0, "h": 0}"#,
-    r#"{"a": 0, "b": 0, "s": 0, "d": 0, "t": 9007199254740991, "u": -1, "tp": 9007199254740991, "tm": 9007199254740991, "sp": 0, "h": 0}"#,
-    r#"{"a": 0, "b": 0, "s": 0, "d": 0, "t": -9007199254740991, "u": 1, "tp": -9007199254740991, "tm": -9007199254740991, "sp": 0, "h": 0}"#,
+    r#"{"a": 3, "b": 4, "t": 100, "u": 105, "s": 7, "d": -1, "tp": 103, "up": 109, "tm": 97, "sp": -5, "h": 1}"#,
+    r#"{"a": -7, "b": 2, "t": 10, "u": 17, "s": -5, "d": -9, "tp": 3, "up": 19, "tm": 17, "sp": -7, "h": -4}"#,
+    r#"{"a": 3, "b": 4, "t": 100, "u": 105, "s": 8, "d": -1, "tp": 103, "up": 109, "tm": 97, "sp": -5, "h": 1}"#,
+    r#"{"a": 9007199254740991, "b": 0, "t": 0, "u": 9007199254740991, "s": 9007199254740991, "d": 9007199254740991, "tp": 9007199254740991, "up": 9007199254740991, "tm": -9007199254740991, "sp": -9007199254740991, "h": 4503599627370495}"#,
+    r#"{"a": -9007199254740991, "b": 0, "t": 0, "u": -9007199254740991, "s": -9007199254740991, "d": -9007199254740991, "tp": -9007199254740991, "up": -9007199254740991, "tm": 9007199254740991, "sp": 9007199254740991, "h": -4503599627370496}"#,
+    r#"{"a": 9007199254740991, "b": 1, "t": 0, "u": 0, "s": 0, "d": 9007199254740990, "tp": 9007199254740991, "up": 1, "tm": -9007199254740991, "sp": 0, "h": 4503599627370495}"#,
+    r#"{"a": -9007199254740991, "b": -1, "t": 0, "u": 0, "s": 0, "d": -9007199254740990, "tp": -9007199254740991, "up": -1, "tm": 9007199254740991, "sp": 0, "h": -4503599627370496}"#,
+    r#"{"a": 9007199254740991, "b": -1, "t": 0, "u": 0, "s": 9007199254740990, "d": 0, "tp": 9007199254740991, "up": -1, "tm": -9007199254740991, "sp": 0, "h": 4503599627370495}"#,
+    r#"{"a": -9007199254740991, "b": 1, "t": 0, "u": 0, "s": -9007199254740990, "d": 0, "tp": -9007199254740991, "up": 1, "tm": 9007199254740991, "sp": 0, "h": -4503599627370496}"#,
+    r#"{"a": 1, "b": 0, "t": 9007199254740991, "u": 0, "s": 1, "d": 1, "tp": 0, "up": 0, "tm": 9007199254740990, "sp": 9007199254740991, "h": 0}"#,
+    r#"{"a": -1, "b": 0, "t": -9007199254740991, "u": 0, "s": -1, "d": -1, "tp": 0, "up": 0, "tm": -9007199254740990, "sp": -9007199254740991, "h": -1}"#,
+    r#"{"a": 0, "b": 1, "t": 0, "u": 9007199254740991, "s": 1, "d": -1, "tp": 0, "up": 0, "tm": 0, "sp": -9007199254740991, "h": 0}"#,
+    r#"{"a": 0, "b": -1, "t": 0, "u": -9007199254740991, "s": -1, "d": 1, "tp": 0, "up": 0, "tm": 0, "sp": 9007199254740991, "h": 0}"#,
+    r#"{"a": -1, "b": 0, "t": 9007199254740991, "u": 0, "s": -1, "d": -1, "tp": 9007199254740990, "up": 0, "tm": 0, "sp": 9007199254740991, "h": -1}"#,
+    r#"{"a": 1, "b": 0, "t": -9007199254740991, "u": 0, "s": 1, "d": 1, "tp": -9007199254740990, "up": 0, "tm": 0, "sp": -9007199254740991, "h": 0}"#,
+    r#"{"a": 0, "b": 0, "t": 9007199254740991, "u": -1, "s": 0, "d": 0, "tp": 9007199254740991, "up": -1, "tm": 9007199254740991, "sp": 0, "h": 0}"#,
+    r#"{"a": 0, "b": 0, "t": -9007199254740991, "u": 1, "s": 0, "d": 0, "tp": -9007199254740991, "up": 1, "tm": -9007199254740991, "sp": 0, "h": 0}"#,
 ];
 
 /// An answer as conformance/TASK.md "The measured arithmetic semantics" writes it

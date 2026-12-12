@@ -436,32 +436,41 @@ x-input u time
 x-input s integer
 x-input d integer
 x-input tp time
+x-input up time
 x-input tm time
 x-input sp integer
 x-input h integer
 require sum: a + b == s
 require diff: a - b == d
 require time_plus: t + a == tp
-require plus_time: a + t == tp
+require plus_time: b + u == up
 require time_minus: t - a == tm
 require span: t - u == sp
 require halved: half(a) == h
-example {"a": 3, "b": 4, "s": 7, "d": -1, "t": 100, "u": 105, "tp": 103, "tm": 97, "sp": -5, "h": 1}
+example {"a": 3, "b": 4, "t": 100, "u": 105, "s": 7, "d": -1, "tp": 103, "up": 109, "tm": 97, "sp": -5, "h": 1}
 ```
 
 ```text
-{"a": 3, "b": 4, "s": 7, "d": -1, "t": 100, "u": 105, "tp": 103, "tm": 97, "sp": -5, "h": 1}
-{"a": -7, "b": 2, "s": -5, "d": -9, "t": 10, "u": 17, "tp": 3, "tm": 17, "sp": -7, "h": -4}
-{"a": 3, "b": 4, "s": 8, "d": -1, "t": 100, "u": 105, "tp": 103, "tm": 97, "sp": -5, "h": 1}
-{"a": 9007199254740991, "b": 1, "s": 0, "d": 0, "t": 0, "u": 0, "tp": 0, "tm": 0, "sp": 0, "h": 0}
-{"a": -9007199254740991, "b": 1, "s": -9007199254740990, "d": 0, "t": 0, "u": 0, "tp": 0, "tm": 0, "sp": 0, "h": 0}
-{"a": 1, "b": 0, "s": 1, "d": 1, "t": 9007199254740991, "u": 0, "tp": 0, "tm": 0, "sp": 0, "h": 0}
-{"a": 1, "b": 0, "s": 1, "d": 1, "t": -9007199254740991, "u": 0, "tp": -9007199254740990, "tm": 0, "sp": 0, "h": 0}
-{"a": 0, "b": 0, "s": 0, "d": 0, "t": 9007199254740991, "u": -1, "tp": 9007199254740991, "tm": 9007199254740991, "sp": 0, "h": 0}
-{"a": 0, "b": 0, "s": 0, "d": 0, "t": -9007199254740991, "u": 1, "tp": -9007199254740991, "tm": -9007199254740991, "sp": 0, "h": 0}
+{"a": 3, "b": 4, "t": 100, "u": 105, "s": 7, "d": -1, "tp": 103, "up": 109, "tm": 97, "sp": -5, "h": 1}
+{"a": -7, "b": 2, "t": 10, "u": 17, "s": -5, "d": -9, "tp": 3, "up": 19, "tm": 17, "sp": -7, "h": -4}
+{"a": 3, "b": 4, "t": 100, "u": 105, "s": 8, "d": -1, "tp": 103, "up": 109, "tm": 97, "sp": -5, "h": 1}
+{"a": 9007199254740991, "b": 0, "t": 0, "u": 9007199254740991, "s": 9007199254740991, "d": 9007199254740991, "tp": 9007199254740991, "up": 9007199254740991, "tm": -9007199254740991, "sp": -9007199254740991, "h": 4503599627370495}
+{"a": -9007199254740991, "b": 0, "t": 0, "u": -9007199254740991, "s": -9007199254740991, "d": -9007199254740991, "tp": -9007199254740991, "up": -9007199254740991, "tm": 9007199254740991, "sp": 9007199254740991, "h": -4503599627370496}
+{"a": 9007199254740991, "b": 1, "t": 0, "u": 0, "s": 0, "d": 9007199254740990, "tp": 9007199254740991, "up": 1, "tm": -9007199254740991, "sp": 0, "h": 4503599627370495}
+{"a": -9007199254740991, "b": -1, "t": 0, "u": 0, "s": 0, "d": -9007199254740990, "tp": -9007199254740991, "up": -1, "tm": 9007199254740991, "sp": 0, "h": -4503599627370496}
+{"a": 9007199254740991, "b": -1, "t": 0, "u": 0, "s": 9007199254740990, "d": 0, "tp": 9007199254740991, "up": -1, "tm": -9007199254740991, "sp": 0, "h": 4503599627370495}
+{"a": -9007199254740991, "b": 1, "t": 0, "u": 0, "s": -9007199254740990, "d": 0, "tp": -9007199254740991, "up": 1, "tm": 9007199254740991, "sp": 0, "h": -4503599627370496}
+{"a": 1, "b": 0, "t": 9007199254740991, "u": 0, "s": 1, "d": 1, "tp": 0, "up": 0, "tm": 9007199254740990, "sp": 9007199254740991, "h": 0}
+{"a": -1, "b": 0, "t": -9007199254740991, "u": 0, "s": -1, "d": -1, "tp": 0, "up": 0, "tm": -9007199254740990, "sp": -9007199254740991, "h": -1}
+{"a": 0, "b": 1, "t": 0, "u": 9007199254740991, "s": 1, "d": -1, "tp": 0, "up": 0, "tm": 0, "sp": -9007199254740991, "h": 0}
+{"a": 0, "b": -1, "t": 0, "u": -9007199254740991, "s": -1, "d": 1, "tp": 0, "up": 0, "tm": 0, "sp": 9007199254740991, "h": 0}
+{"a": -1, "b": 0, "t": 9007199254740991, "u": 0, "s": -1, "d": -1, "tp": 9007199254740990, "up": 0, "tm": 0, "sp": 9007199254740991, "h": -1}
+{"a": 1, "b": 0, "t": -9007199254740991, "u": 0, "s": 1, "d": 1, "tp": -9007199254740990, "up": 0, "tm": 0, "sp": -9007199254740991, "h": 0}
+{"a": 0, "b": 0, "t": 9007199254740991, "u": -1, "s": 0, "d": 0, "tp": 9007199254740991, "up": -1, "tm": 9007199254740991, "sp": 0, "h": 0}
+{"a": 0, "b": 0, "t": -9007199254740991, "u": 1, "s": 0, "d": 0, "tp": -9007199254740991, "up": 1, "tm": -9007199254740991, "sp": 0, "h": 0}
 ```
 
-The requests pin, in order: every operator on values that hold (`+` and `-` on integers, `+` of a time and an integer in both orders, a time less an integer, the seconds between two times, `half` of an odd number); the same with `a` = -7, where `half` rounds toward minus infinity to -4; a wrong sum, which fails at its label; a sum above 2^53 - 1 and a difference below -(2^53 - 1), each rejected; a time moved above and below the range, each rejected; and the seconds between two times above and below the range, each rejected.
+The requests pin, in order: every operator on values that hold (`+` and `-` on integers, `+` of a time and an integer in both orders, a time less an integer, the seconds between two times, `half` of an odd number); the same with `a` = -7, where `half` rounds toward minus infinity to -4; a wrong sum, which fails at its label; every operator with its result exactly 2^53 - 1 or -(2^53 - 1) where the result holds, so both ends of the range are inside it; then, one operator and one side per request with every earlier line holding, a result one past the range, each rejected: a sum above and below, a difference above and below, a time plus an integer above and below, an integer plus a time above and below, a time less an integer above and below, and the seconds between two times above and below.
 
 ### A later edition written as a delta
 
