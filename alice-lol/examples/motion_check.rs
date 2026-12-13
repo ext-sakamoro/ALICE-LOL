@@ -16,7 +16,8 @@
 use std::process::ExitCode;
 
 use alice_lol::law_input::{
-    audit_law_from_file, audit_series_fingerprints, measurements, Json, AUDIT_SERIES_SEMANTICS_PINS,
+    audit_law_from_file, audit_series_fingerprints, audit_where_fingerprints, measurements, Json,
+    AUDIT_SERIES_SEMANTICS_PINS, AUDIT_WHERE_SEMANTICS_PINS,
 };
 use alice_lol::law_ref::LawRef;
 use alice_lol::motion_frame::{
@@ -61,6 +62,13 @@ fn semantics() -> ExitCode {
     for ((name, pinned), (_, measured)) in AUDIT_SERIES_SEMANTICS_PINS
         .iter()
         .zip(audit_series_fingerprints())
+    {
+        println!("{name}: measured {}", hex(&measured));
+        same &= *pinned == measured;
+    }
+    for ((name, pinned), (_, measured)) in AUDIT_WHERE_SEMANTICS_PINS
+        .iter()
+        .zip(audit_where_fingerprints())
     {
         println!("{name}: measured {}", hex(&measured));
         same &= *pinned == measured;

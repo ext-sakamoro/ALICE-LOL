@@ -488,7 +488,7 @@ ALICE-Law の `scripts/gen-law-readme-block.py` が ALICE-Law `44a0dfb2cef0` と
 | G12 public-repo-text-rules | 適合 | the CI job runs ALICE-Law's own scripts/public_text_check.py, fetched at the revision named in .github/public-text-pin and refused unless its SHA-256 is the … |
 | G13 no-unspecified-order | 適合 | Law-bearing output here is the library crates' exports (STL / 3MF / FBX bytes). Hash order: the library code (every member's lib, binaries and examples) may … |
 | G14 float-environment-invariants | 適合 | the static scan covers the files of this repository and the dynamic check covers alice-lol's builds on ubuntu and macOS; the other workspace members' builds … |
-| G15 surface-claims | 未申告 |  |
+| G15 surface-claims | 未確認 | not met and not yet checked here: no workspace member declares [package.metadata.alice] surfaces, the README has no surface table, and no CI step of this … |
 
 ### feature と保証の範囲
 
