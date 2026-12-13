@@ -523,6 +523,13 @@ pub enum MetricExpr {
         /// 入力の名前
         input: String,
     },
+    /// `count(<input> where <cond> and ...)`: the elements for which every condition holds
+    CountWhere {
+        /// the input (a list of records)
+        input: String,
+        /// the conditions, in the order written
+        conds: Vec<Cond>,
+    },
     /// `distinct(<input>[].<field>)` (`set` なら field の list を集合として読む)
     Distinct {
         /// 入力の名前
@@ -534,13 +541,255 @@ pub enum MetricExpr {
     },
 }
 
+/// One condition of a filtered count (`<field> == <literal>`, `!=`, `absent`, `present`)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cond {
+    /// the field of the record
+    pub field: String,
+    /// what is tested
+    pub test: CondTest,
+}
+
+/// What a condition of a filtered count tests
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CondTest {
+    /// `== <literal>`
+    Eq(CondLiteral),
+    /// `!= <literal>`
+    Ne(CondLiteral),
+    /// `absent`
+    Absent,
+    /// `present`
+    Present,
+}
+
+/// A literal of a filtered count: a text (no escapes) or an integer (0 ..= 2^53 - 1)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CondLiteral {
+    /// `"..."`
+    Text(String),
+    /// ASCII digits
+    Integer(u64),
+}
+
+impl CondLiteral {
+    fn parse(w: &str) -> Result<Self, TypeError> {
+        if let Some(inner) = w.strip_prefix('"').and_then(|r| r.strip_suffix('"')) {
+            if inner.contains('\\') || inner.contains('"') {
+                return Err(TypeError(format!("a text literal has no escapes: `{w}`")));
+            }
+            return Ok(Self::Text(inner.to_owned()));
+        }
+        let digits = !w.is_empty() && w.bytes().all(|b| b.is_ascii_digit());
+        match w.parse::<u64>() {
+            Ok(n) if digits && (w == "0" || !w.starts_with('0')) && n < (1 << 53) => {
+                Ok(Self::Integer(n))
+            }
+            _ => Err(TypeError(format!("not a literal: `{w}`"))),
+        }
+    }
+
+    fn canonical(&self) -> String {
+        match self {
+            Self::Text(s) => format!("\"{s}\""),
+            Self::Integer(n) => n.to_string(),
+        }
+    }
+
+    /// the value of a field (already of its declared type) equals the literal
+    fn equals(&self, v: &Json) -> bool {
+        match (self, v) {
+            (Self::Text(s), Json::Text(t)) => s == t,
+            #[allow(
+                clippy::cast_precision_loss,
+                reason = "the literal is at most 2^53 - 1, exact in f64"
+            )]
+            (Self::Integer(n), Json::Number(x)) => {
+                x.partial_cmp(&(*n as f64)) == Some(std::cmp::Ordering::Equal)
+            }
+            _ => false,
+        }
+    }
+}
+
+/// The words of a filtered count: separated by spaces or tabs; a text literal is one word
+/// (its spaces belong to it) and stands alone
+fn filter_words(inner: &str) -> Result<Vec<&str>, TypeError> {
+    let b = inner.as_bytes();
+    let mut words = Vec::new();
+    let mut k = 0;
+    while k < b.len() {
+        if b[k] == b' ' || b[k] == b'\t' {
+            k += 1;
+            continue;
+        }
+        let start = k;
+        if b[k] == b'"' {
+            let end = inner[k + 1..]
+                .find('"')
+                .ok_or_else(|| TypeError("an unclosed text literal".to_owned()))?;
+            k += end + 2;
+        } else {
+            while k < b.len() && !matches!(b[k], b' ' | b'\t' | b'"') {
+                k += 1;
+            }
+        }
+        words.push(&inner[start..k]);
+        if k < b.len() && !matches!(b[k], b' ' | b'\t') {
+            return Err(TypeError("a literal is a word of its own".to_owned()));
+        }
+    }
+    Ok(words)
+}
+
+/// whether the second word inside `count(` `)` is `where` (decided before any whitespace
+/// is removed)
+fn second_word_is_where(inner: &str) -> bool {
+    let mut it = inner.split([' ', '\t']).filter(|w| !w.is_empty());
+    it.next().is_some_and(|w| !w.contains('"')) && it.next() == Some("where")
+}
+
 impl MetricExpr {
+    /// whether this is a filtered count (`count(<input> where ...)`), decided from the parsed
+    /// expression: a name that contains `where` is not one
+    #[must_use]
+    pub const fn is_filtered(&self) -> bool {
+        matches!(self, Self::CountWhere { .. })
+    }
+
+    /// a filtered count, or `None` when the text is not one
+    fn parse_filtered(text: &str) -> Result<Option<Self>, TypeError> {
+        let Some(inner) = text
+            .trim()
+            .strip_prefix("count(")
+            .and_then(|r| r.strip_suffix(')'))
+        else {
+            return Ok(None);
+        };
+        if !second_word_is_where(inner) {
+            return Ok(None);
+        }
+        // inside a filtered count only spaces and tabs separate words: any other white space
+        // (NBSP, U+3000, U+001C-001F, ...) is a law error, also inside a text literal
+        if inner.chars().any(|c| {
+            c != ' ' && c != '\t' && (c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c))
+        }) {
+            return Err(TypeError(
+                "filtered count: white space other than a space or a tab".to_owned(),
+            ));
+        }
+        let words = filter_words(inner)?;
+        let input = words[0];
+        if !input
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+        {
+            return Err(TypeError(format!("filtered count: input `{input}`")));
+        }
+        let mut conds = Vec::new();
+        for group in words[2..].split(|w| *w == "and") {
+            let what = match group {
+                [_, "absent"] => CondTest::Absent,
+                [_, "present"] => CondTest::Present,
+                [_, "==", lit] => CondTest::Eq(CondLiteral::parse(lit)?),
+                [_, "!=", lit] => CondTest::Ne(CondLiteral::parse(lit)?),
+                _ => {
+                    return Err(TypeError(format!(
+                        "filtered count: not a condition: `{}`",
+                        group.join(" ")
+                    )))
+                }
+            };
+            conds.push(Cond {
+                field: group[0].to_owned(),
+                test: what,
+            });
+        }
+        Ok(Some(Self::CountWhere {
+            input: input.to_owned(),
+            conds,
+        }))
+    }
+
+    /// The law-file rules of a filtered count, decided from the file alone: the input is a
+    /// declared list of records, each field is one of its fields, `absent` / `present` name an
+    /// optional field, `==` / `!=` compare a text field with a text literal or an integer field
+    /// with an integer literal, and on an optional field only after `<field> present`
+    ///
+    /// # Errors
+    ///
+    /// The first rule the expression breaks
+    pub fn check(&self, inputs: &[(String, InputType)]) -> Result<(), TypeError> {
+        let Self::CountWhere { input, conds } = self else {
+            return Ok(());
+        };
+        let fields = match inputs.iter().find(|(n, _)| n == input).map(|(_, t)| t) {
+            Some(InputType::List(inner)) => match inner.as_ref() {
+                InputType::Record(fields) => fields,
+                _ => {
+                    return Err(TypeError(format!(
+                        "filtered count: `{input}` is not a list of records"
+                    )))
+                }
+            },
+            _ => {
+                return Err(TypeError(format!(
+                    "filtered count: `{input}` is not declared as a list of records"
+                )))
+            }
+        };
+        let mut present: Vec<&str> = Vec::new();
+        for c in conds {
+            let f = fields.iter().find(|f| f.name == c.field).ok_or_else(|| {
+                TypeError(format!(
+                    "filtered count: the record has no field `{}`",
+                    c.field
+                ))
+            })?;
+            match &c.test {
+                CondTest::Absent | CondTest::Present if !f.optional => {
+                    return Err(TypeError(format!(
+                        "filtered count: `{}` is not optional",
+                        c.field
+                    )))
+                }
+                CondTest::Present => present.push(&c.field),
+                CondTest::Absent => {}
+                CondTest::Eq(lit) | CondTest::Ne(lit) => {
+                    if f.optional && !present.contains(&c.field.as_str()) {
+                        return Err(TypeError(format!(
+                            "filtered count: `{}` needs `{} present` before it",
+                            c.field, c.field
+                        )));
+                    }
+                    let fits = matches!(
+                        (&f.ty, lit),
+                        (InputType::Text, CondLiteral::Text(_))
+                            | (InputType::Integer, CondLiteral::Integer(_))
+                    );
+                    if !fits {
+                        return Err(TypeError(format!(
+                            "filtered count: `{}` compares a {:?} field with {}",
+                            c.field,
+                            f.ty,
+                            lit.canonical()
+                        )));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// 式を読む
     ///
     /// # Errors
     ///
     /// 文法に合わない時
     pub fn parse(text: &str) -> Result<Self, TypeError> {
+        if let Some(e) = Self::parse_filtered(text)? {
+            return Ok(e);
+        }
         let t: String = text.chars().filter(|c| !c.is_whitespace()).collect();
         let bad = || TypeError(format!("metric expression expected, got `{}`", text.trim()));
         let name_ok = |n: &str| {
@@ -583,6 +832,18 @@ impl MetricExpr {
     pub fn canonical(&self) -> String {
         match self {
             Self::Count { input } => format!("count({input})"),
+            Self::CountWhere { input, conds } => {
+                let conds: Vec<String> = conds
+                    .iter()
+                    .map(|c| match &c.test {
+                        CondTest::Eq(l) => format!("{} == {}", c.field, l.canonical()),
+                        CondTest::Ne(l) => format!("{} != {}", c.field, l.canonical()),
+                        CondTest::Absent => format!("{} absent", c.field),
+                        CondTest::Present => format!("{} present", c.field),
+                    })
+                    .collect();
+                format!("count({input} where {})", conds.join(" and "))
+            }
             Self::Distinct {
                 input,
                 field,
@@ -600,7 +861,9 @@ impl MetricExpr {
     #[must_use]
     pub fn input(&self) -> &str {
         match self {
-            Self::Count { input } | Self::Distinct { input, .. } => input,
+            Self::Count { input }
+            | Self::CountWhere { input, .. }
+            | Self::Distinct { input, .. } => input,
         }
     }
 
@@ -614,6 +877,19 @@ impl MetricExpr {
         let count = |n: usize| n as f64;
         match self {
             Self::Count { .. } => Some(count(items.len())),
+            Self::CountWhere { conds, .. } => Some(count(
+                items
+                    .iter()
+                    .filter(|it| {
+                        conds.iter().all(|c| match &c.test {
+                            CondTest::Absent => it.get(&c.field).is_none(),
+                            CondTest::Present => it.get(&c.field).is_some(),
+                            CondTest::Eq(l) => it.get(&c.field).is_some_and(|v| l.equals(v)),
+                            CondTest::Ne(l) => it.get(&c.field).is_some_and(|v| !l.equals(v)),
+                        })
+                    })
+                    .count(),
+            )),
             Self::Distinct { field, as_set, .. } => {
                 let mut seen: Vec<Vec<u8>> = Vec::new();
                 for it in items {
@@ -926,6 +1202,121 @@ pub fn audit_series_fingerprints() -> Vec<(&'static str, [u8; 32])> {
     }
     h.update(e.canonical().as_bytes());
     vec![(AUDIT_SERIES_SEMANTICS_PINS[0].0, h.finalize().into())]
+}
+
+/// The law of the filtered-count probe (conformance/TASK.md "Filtered count", first block;
+/// a test checks the two are the same text)
+pub const AUDIT_WHERE_PROBE_LAW: &str = r#"law where_semantics
+kind audit
+x-input b list of record(kind: text, tag: optional text, n: integer)
+x-metric own = count(b where kind == "own")
+x-metric other = count(b where kind != "own")
+x-metric untagged = count(b where tag absent)
+x-metric tagged = count(b where tag present)
+x-metric tag_a = count(b where tag present and tag == "a")
+x-metric own_untagged = count(b where kind == "own" and tag absent)
+x-metric threes = count(b where n == 3)
+begin audit
+audit where-semantics
+expect own == 2
+expect other == 1
+expect untagged == 1
+expect tagged == 2
+expect tag_a == 1
+expect own_untagged == 1
+expect threes == 2
+end audit
+"#;
+
+/// The requests of the filtered-count probe (TASK.md, second block, one per line)
+pub const AUDIT_WHERE_PROBE_REQUESTS: &[&str] = &[
+    r#"{"b": [{"kind": "own", "tag": "a", "n": 3}, {"kind": "own", "n": 3.0}, {"kind": "Own", "tag": "b", "n": 4}]}"#,
+    r#"{"b": [{"kind": "own", "tag": "a", "n": 3}, {"kind": "own", "n": 3.0}, {"kind": "own", "tag": "b", "n": 4}]}"#,
+    r#"{"b": [{"kind": "own", "tag": "a", "n": 3}, {"kind": "own", "tag": "c", "n": 3}, {"kind": "Own", "tag": "b", "n": 4}]}"#,
+    r#"{"b": [{"kind": "own", "tag": "a", "n": 3}, {"kind": "own", "n": 3}, {"kind": "Own", "tag": "a", "n": 4}]}"#,
+    r#"{"b": [{"kind": "own", "tag": "a", "n": 3}, {"kind": "own", "n": 3}, {"kind": "Own", "tag": "b", "n": 3}]}"#,
+    r#"{"b": [{"kind": "own", "tag": "a", "n": 3}, {"kind": "own", "n": 3}, {"tag": "b", "n": 4}]}"#,
+    r#"{"b": []}"#,
+    "{}",
+];
+
+/// The `x-metric` lines of the filtered-count probe, each added to the law before
+/// `begin audit` (TASK.md, third block): whether the law then reads
+pub const AUDIT_WHERE_PROBE_LINES: &[&str] = &[
+    r#"x-metric e1 = count(b where tag present and tag != "a")"#,
+    r#"x-metric e2 = count(b where tag == "a")"#,
+    r#"x-metric e3 = count(b where tag != "a")"#,
+    "x-metric e4 = count(b where kind == 3)",
+    r#"x-metric e5 = count(b where n == "3")"#,
+    "x-metric e6 = count(b where kind absent)",
+    "x-metric e7 = count(b where n present)",
+    r#"x-metric e8 = count(b where tag present and tag == "a" and n != 4)"#,
+];
+
+/// What a filtered count means, as a pin measured by [`audit_where_fingerprints`] (the oracle
+/// recomputes it, and `conformance/where_semantics.py` computes it with the reference reader)
+///
+/// `in` (a later form of a condition) gets its own pin, folded only into laws that use it, so
+/// a law that uses `where` alone keeps its identifier when `in` is added
+pub const AUDIT_WHERE_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[(
+    "audit filtered count",
+    crate::law_id::hex32("814e24616c65028850e3c9e481c21e08ea8b259375e96f24461c01789251a890"),
+)];
+
+/// The fold of [`AUDIT_WHERE_SEMANTICS_PINS`]
+///
+/// It is in the identifier of every audit law one of whose `x-metric` lines is a filtered count
+/// (and of no other, so the identifiers of other laws do not move), after the series semantics
+/// when a law has both
+pub const AUDIT_WHERE_SEMANTICS_ID: [u8; 32] =
+    crate::law_id::hex32("3f215dd4b09c78bd88cce6c47f552992988018382d7ed4c12556d222ded3e947");
+
+/// The answer of an audit law as one line (TASK.md "Filtered count")
+fn answer_line(v: &crate::audit_law::Verdict) -> String {
+    use crate::audit_law::Verdict;
+    let (word, subject) = match v {
+        Verdict::Supports => ("supports", None),
+        Verdict::NoEvidence { metric } => ("no_evidence", Some(metric.clone())),
+        Verdict::Breaks { metric, .. } => ("breaks", Some(metric.clone())),
+        Verdict::OutOfRange { key } => ("out_of_range", Some(key.clone())),
+        Verdict::ParameterUpdate { key, .. } => ("parameter_update", Some(key.clone())),
+        Verdict::Undecided { reason } => ("undecided", reason.split('`').nth(1).map(str::to_owned)),
+    };
+    let subject = subject.map_or_else(
+        || "null".to_owned(),
+        |s| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"")),
+    );
+    format!("{{\"outputs\": {{\"verdict\": \"{word}\", \"subject\": {subject}}}}}")
+}
+
+/// The measured value of every pin of [`AUDIT_WHERE_SEMANTICS_PINS`]
+///
+/// # Panics
+///
+/// If the probe law or a probe request does not read (the oracle reads them first)
+#[must_use]
+pub fn audit_where_fingerprints() -> Vec<(&'static str, [u8; 32])> {
+    use std::fmt::Write as _;
+    let law = audit_law_from_file(AUDIT_WHERE_PROBE_LAW).expect("the probe law reads");
+    let mut text = String::new();
+    for r in AUDIT_WHERE_PROBE_REQUESTS {
+        let req = parse_json(r).expect("a probe request reads");
+        let v = law.evaluate(&measurements(&law, &req));
+        let _ = writeln!(text, "{r} -> {}", answer_line(&v));
+    }
+    for line in AUDIT_WHERE_PROBE_LINES {
+        let with =
+            AUDIT_WHERE_PROBE_LAW.replacen("begin audit\n", &format!("{line}\nbegin audit\n"), 1);
+        let reads = if audit_law_from_file(&with).is_ok() {
+            "reads"
+        } else {
+            "law error"
+        };
+        let _ = writeln!(text, "{line} -> {reads}");
+    }
+    let mut h = Sha256::new();
+    h.update(text.as_bytes());
+    vec![(AUDIT_WHERE_SEMANTICS_PINS[0].0, h.finalize().into())]
 }
 
 /// 値を比べるための key (型の tag と中身、数は `+0.0` を足した bit = 0 の符号を読まない)
@@ -1382,6 +1773,19 @@ fn metric_line(line: usize, rest: &str) -> Result<(String, MetricExpr), LawFileE
     Ok((name.trim().to_owned(), expr))
 }
 
+/// A filtered count is checked against the `x-input` types, whatever the order of the lines
+fn check_metrics(
+    metrics: &[(String, MetricExpr)],
+    lines: &[usize],
+    inputs: &[(String, InputType)],
+) -> Result<(), LawFileError> {
+    for ((_, expr), line) in metrics.iter().zip(lines) {
+        expr.check(inputs)
+            .map_err(|error| LawFileError::InputType { line: *line, error })?;
+    }
+    Ok(())
+}
+
 /// `x-series <name> = <expression>` (the text after the keyword)
 fn series_line(line: usize, rest: &str) -> Result<(String, SeriesExpr), LawFileError> {
     let (name, expr) = rest
@@ -1411,6 +1815,23 @@ fn floor_line(line: usize, rest: &str) -> Result<(String, f64), LawFileError> {
     })
 }
 
+/// a floor on a metric no x-metric line defines is a typo, not a declaration
+fn check_floors(
+    at_least_lines: &[(usize, String)],
+    metrics: &[(String, MetricExpr)],
+    series: &[(String, SeriesExpr)],
+) -> Result<(), LawFileError> {
+    if let Some((line, name)) = at_least_lines.iter().find(|(_, name)| {
+        !metrics.iter().any(|(m, _)| m == name) && !series.iter().any(|(m, _)| m == name)
+    }) {
+        return Err(LawFileError::Declaration {
+            line: *line,
+            reason: format!("`x-at-least {name}` names no x-metric or x-series"),
+        });
+    }
+    Ok(())
+}
+
 /// law file (`kind audit`) を監査の Law として読む: audit block の項と、`x-input` の行の型
 ///
 /// 型は [`AuditLaw::law_id`](crate::law_id) に入る `#` 以降は注記として読まない
@@ -1427,6 +1848,7 @@ pub fn audit_law_from_file(text: &str) -> Result<crate::audit_law::AuditLaw, Law
     let mut series: Vec<(String, SeriesExpr)> = Vec::new();
     let mut at_least = Vec::new();
     let mut at_least_lines: Vec<(usize, String)> = Vec::new();
+    let mut metric_lines: Vec<usize> = Vec::new();
     check_text(text)?;
     // lines split only on LF (after check_text, a CR is only the one of a CR LF)
     for (n, raw) in text
@@ -1464,6 +1886,7 @@ pub fn audit_law_from_file(text: &str) -> Result<crate::audit_law::AuditLaw, Law
                 return Err(LawFileError::Duplicate { line: n + 1, name });
             }
             metrics.push((name, expr));
+            metric_lines.push(n + 1);
         } else if let Some(rest) = line.strip_prefix("x-series ") {
             let (name, expr) = series_line(n + 1, rest)?;
             if series.iter().any(|(m, _)| *m == name)
@@ -1495,18 +1918,8 @@ pub fn audit_law_from_file(text: &str) -> Result<crate::audit_law::AuditLaw, Law
             inputs.push((name.to_owned(), ty));
         }
     }
-    // a floor on a metric no x-metric line defines is a typo, not a declaration
-    if let Some((line, name)) = at_least_lines.iter().find(|(_, name)| {
-        !metrics
-            .iter()
-            .any(|(m, _): &(String, MetricExpr)| m == name)
-            && !series.iter().any(|(m, _)| m == name)
-    }) {
-        return Err(LawFileError::Declaration {
-            line: *line,
-            reason: format!("`x-at-least {name}` names no x-metric or x-series"),
-        });
-    }
+    check_metrics(&metrics, &metric_lines, &inputs)?;
+    check_floors(&at_least_lines, &metrics, &series)?;
     let body = done.ok_or(LawFileError::NoAuditBlock)?;
     let mut law = crate::runtime_parser::parse_law(&body)
         .map_err(|e| LawFileError::Audit(format!("{e:?}")))?;

@@ -845,7 +845,7 @@ step "ci.yml / test: Build examples"
 step "ci.yml / test: Probes (audit laws, implemented with law_input)"
 (
   gh_step ci.yml.test
-( export CARGO_TERM_COLOR="always"; python3 conformance/check_probes.py --kind reader --laws gate_compares_nonzero,identifier_feature_independent,lint_bans_include,no_such_law,decl_probe,floor_probe -- "${CARGO_TARGET_DIR:-target}"/debug/examples/audit_conformance )
+( export CARGO_TERM_COLOR="always"; python3 conformance/check_probes.py --kind reader --laws gate_compares_nonzero,identifier_feature_independent,lint_bans_include,no_such_law,decl_probe,floor_probe,where_probe -- "${CARGO_TARGET_DIR:-target}"/debug/examples/audit_conformance )
 )
 
 step "ci.yml / test: Law-file line fuzz (Rust vs reference)"
@@ -1683,6 +1683,18 @@ step "ci.yml / docs: probes (決めた読み方を参照実装で確かめる、
 (
   gh_step ci.yml.docs
 ( export CARGO_TERM_COLOR="always"; python conformance/check_probes.py --kind reader -- python conformance/ref_impl.py )
+)
+
+step "ci.yml / docs: filtered count semantics (the reference reader measures the recorded pin of conformance/TASK.md's probe)"
+(
+  gh_step ci.yml.docs
+( export CARGO_TERM_COLOR="always"; python conformance/where_semantics.py --check )
+)
+
+step "ci.yml / docs: derivations other than a filtered count read as before (0 compared is a failure)"
+(
+  gh_step ci.yml.docs
+( export CARGO_TERM_COLOR="always"; python conformance/test_derivation_whitespace.py )
 )
 
 step "ci.yml / actionlint: actionlint"

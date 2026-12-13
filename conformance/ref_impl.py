@@ -397,6 +397,117 @@ def fits(v, t):
 
 
 METRIC_RE = re.compile(r"^(count)\(([\w-]+)\)$|^distinct\((set\()?([\w-]+)\[\]\.([\w-]+)\)?\)$")
+FILTER_INT = re.compile(r"0|[1-9][0-9]*")
+FILTER_NAME = re.compile(r"[\w-]+")
+
+
+def filter_words(inner):
+    """the words of a filtered count: separated by spaces or tabs, a text literal is one word
+    (spaces inside it belong to it) and must stand alone"""
+    words, k = [], 0
+    while k < len(inner):
+        if inner[k] in " \t":
+            k += 1
+            continue
+        if inner[k] == '"':
+            e = inner.find('"', k + 1)
+            if e < 0:
+                raise ValueError("an unclosed text literal")
+            words.append(inner[k:e + 1])
+            k = e + 1
+        else:
+            e = k
+            while e < len(inner) and inner[e] not in ' \t"':
+                e += 1
+            words.append(inner[k:e])
+            k = e
+        if k < len(inner) and inner[k] not in " \t":
+            raise ValueError("a literal is a word of its own")
+    return words
+
+
+def filter_literal(w):
+    """("text", str) or ("integer", int) or ValueError"""
+    if w.startswith('"'):
+        if "\\" in w:
+            raise ValueError("a text literal has no escapes")
+        return ("text", w[1:-1])
+    if FILTER_INT.fullmatch(w) and int(w) <= 2 ** 53 - 1:
+        return ("integer", int(w))
+    raise ValueError(f"not a literal: {w!r}")
+
+
+def parse_filtered(expr):
+    """`count(<input> where <cond> and ...)` as ("where", input, conds), or None when the text
+    is not a filtered count (the second word inside the parentheses is not `where`)"""
+    m = re.fullmatch(r"count\(([\s\S]*)\)", expr.strip())
+    if not m:
+        return None
+    try:
+        words = filter_words(m.group(1))
+    except ValueError:
+        # not a filtered count unless its second word is `where`
+        if re.match(r"[ \t]*[^ \t\"]+[ \t]+where(?:[ \t]|$)", m.group(1)):
+            raise
+        return None
+    if len(words) < 2 or words[1] != "where":
+        return None
+    # inside a filtered count only spaces and tabs separate words: any other white space
+    # (NBSP, U+3000, U+001C-001F, ...) is a law error, also inside a text literal
+    if any(c not in " \t" and (c.isspace() or "\x1c" <= c <= "\x1f") for c in m.group(1)):
+        raise ValueError("filtered count: white space other than a space or a tab")
+    if not FILTER_NAME.fullmatch(words[0]):
+        raise ValueError(f"filtered count: input {words[0]!r}")
+    conds, group = [], []
+    for w in words[2:] + ["and"]:
+        if w != "and":
+            group.append(w)
+            continue
+        if len(group) == 2 and group[1] in ("absent", "present"):
+            conds.append((group[0], group[1], None))
+        elif len(group) == 3 and group[1] in ("==", "!="):
+            conds.append((group[0], group[1], filter_literal(group[2])))
+        else:
+            raise ValueError(f"filtered count: not a condition: {' '.join(group)!r}")
+        group = []
+    return ("where", words[0], conds)
+
+
+def check_filtered(expr, types):
+    """the law-file rules of a filtered count (decided from the file alone)"""
+    t = types.get(expr[1])
+    if t is None or t[0] != "list" or t[1][0] != "record":
+        raise ValueError(f"filtered count: `{expr[1]}` is not declared as a list of records")
+    fields = {n: (opt, ft) for n, opt, ft in t[1][1]}
+    present = set()
+    for f, op, lit in expr[2]:
+        if f not in fields:
+            raise ValueError(f"filtered count: the record has no field `{f}`")
+        opt, ft = fields[f]
+        if op in ("absent", "present"):
+            if not opt:
+                raise ValueError(f"filtered count: `{f} {op}` on a field that is not optional")
+            if op == "present":
+                present.add(f)
+            continue
+        if opt and f not in present:
+            raise ValueError(f"filtered count: `{f} {op}` needs `{f} present` before it")
+        if ft[0] not in ("text", "integer") or ft[0] != lit[0]:
+            raise ValueError(f"filtered count: `{f} {op}` compares a {ft[0]} field with a {lit[0]} literal")
+
+
+def filter_holds(b, conds):
+    for f, op, lit in conds:
+        if op == "absent":
+            ok = f not in b
+        elif op == "present":
+            ok = f in b
+        else:
+            same = b[f] == lit[1] if lit[0] == "text" else float(b[f]) == lit[1]
+            ok = same if op == "==" else not same
+        if not ok:
+            return False
+    return True
 
 
 # format characters (category Cf, Unicode 16.0), inclusive ranges: written out here so the
@@ -509,13 +620,14 @@ def read_audit_law(name):
             law["types"][w[1]] = parse_type(l.split(None, 2)[2])
         elif w and w[0] == "x-metric":
             name_, _, expr = l[len("x-metric"):].partition("=")
-            m = METRIC_RE.match("".join(expr.split()))
-            if not m:
+            filtered = parse_filtered(expr)
+            m = None if filtered else METRIC_RE.match("".join(expr.split()))
+            if not filtered and not m:
                 raise ValueError(f"x-metric: {expr!r}")
             if any(n == name_.strip() for n, _ in law["metrics"]):
                 raise ValueError(f"x-metric `{name_.strip()}` is declared twice")
-            law["metrics"].append((name_.strip(), ("count", m.group(2)) if m.group(1)
-                                   else ("set" if m.group(3) else "distinct", m.group(4), m.group(5))))
+            law["metrics"].append((name_.strip(), filtered or (("count", m.group(2)) if m.group(1) else
+                                   ("set" if m.group(3) else "distinct", m.group(4), m.group(5)))))
         elif w and w[0] == "x-at-least":
             if any(n == w[1] for n, _ in law["at_least"]):
                 raise ValueError(f"x-at-least for `{w[1]}` is declared twice")
@@ -529,6 +641,9 @@ def read_audit_law(name):
         raise ValueError("no `audit <name>` line")
     if not law["clauses"]:
         raise ValueError("the audit block states nothing")
+    for _, expr in law["metrics"]:
+        if expr[0] == "where":
+            check_filtered(expr, law["types"])
     # a floor on a metric no x-metric line defines is a typo, not a declaration
     defined = {n for n, _ in law["metrics"]}
     for name, _ in law["at_least"]:
@@ -566,6 +681,8 @@ def derive(expr, value, raw):
         return None
     if expr[0] == "count":
         return len(value)
+    if expr[0] == "where":
+        return sum(1 for b in value if filter_holds(b, expr[2]))
     keys = set()
     for b in value:
         if not isinstance(b, dict) or expr[2] not in b:
