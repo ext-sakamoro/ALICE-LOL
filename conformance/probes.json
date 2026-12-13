@@ -2013,5 +2013,1768 @@
    "verdict": "no_evidence",
    "subject": "compared"
   }
+ },
+ {
+  "note": "filtered count: text ==",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where kind == \"own\")\nbegin audit\naudit where-probe\nexpect m == 2\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "verdict": "supports",
+   "subject": null
+  }
+ },
+ {
+  "note": "filtered count: text compare is exact (Own is not own)",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where kind != \"own\")\nbegin audit\naudit where-probe\nexpect m == 1\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "verdict": "supports",
+   "subject": null
+  }
+ },
+ {
+  "note": "filtered count: absent",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where tag absent)\nbegin audit\naudit where-probe\nexpect m == 1\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "verdict": "supports",
+   "subject": null
+  }
+ },
+ {
+  "note": "filtered count: present",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where tag present)\nbegin audit\naudit where-probe\nexpect m == 2\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "verdict": "supports",
+   "subject": null
+  }
+ },
+ {
+  "note": "filtered count: guarded == on an optional field",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where tag present and tag == \"a\")\nbegin audit\naudit where-probe\nexpect m == 1\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "verdict": "supports",
+   "subject": null
+  }
+ },
+ {
+  "note": "filtered count: guarded != on an optional field",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where tag present and tag != \"a\")\nbegin audit\naudit where-probe\nexpect m == 1\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "verdict": "supports",
+   "subject": null
+  }
+ },
+ {
+  "note": "filtered count: and of two conditions",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where kind == \"own\" and tag absent)\nbegin audit\naudit where-probe\nexpect m == 1\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "verdict": "supports",
+   "subject": null
+  }
+ },
+ {
+  "note": "filtered count: integer == (3.0 is 3)",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where n == 3)\nbegin audit\naudit where-probe\nexpect m == 2\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "verdict": "supports",
+   "subject": null
+  }
+ },
+ {
+  "note": "filtered count: integer !=",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where n != 3)\nbegin audit\naudit where-probe\nexpect m == 1\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "verdict": "supports",
+   "subject": null
+  }
+ },
+ {
+  "note": "filtered count: no element meets it",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where kind == \"none\")\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "verdict": "supports",
+   "subject": null
+  }
+ },
+ {
+  "note": "filtered count: empty list",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where kind == \"own\")\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": []
+  },
+  "expect": {
+   "verdict": "supports",
+   "subject": null
+  }
+ },
+ {
+  "note": "filtered count: spaces and tabs between words, normal text unchanged",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count( b\twhere  kind  ==\t\"own\"\t)\nbegin audit\naudit where-probe\nexpect m == 2\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "verdict": "supports",
+   "subject": null
+  }
+ },
+ {
+  "note": "filtered count: a text literal keeps its spaces",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where kind == \"o wn\")\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "verdict": "supports",
+   "subject": null
+  }
+ },
+ {
+  "note": "filtered count: input not measured",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where kind == \"own\")\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "tag": "a",
+     "n": 3,
+     "w": 1,
+     "xs": []
+    }
+   ]
+  },
+  "expect": {
+   "verdict": "undecided",
+   "subject": "m"
+  }
+ },
+ {
+  "note": "filtered count: input absent",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where kind == \"own\")\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {},
+  "expect": {
+   "verdict": "undecided",
+   "subject": "m"
+  }
+ },
+ {
+  "note": "filtered count: wrong count breaks",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where kind == \"own\")\nbegin audit\naudit where-probe\nexpect m == 3\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "verdict": "breaks",
+   "subject": "m"
+  }
+ },
+ {
+  "note": "filtered count, law error: text field with an integer literal",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where kind == 3)\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: integer field with a text literal",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where n == \"3\")\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: == on a number field",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where w == 2)\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: == on a list field",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where xs == \"p\")\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: absent on a field that is not optional",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where kind absent)\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: present on a field that is not optional",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where n present)\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: == on an optional field without present first",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where tag == \"a\")\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: present after the comparison",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where tag == \"a\" and tag present)\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: a field the record does not have",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where zz == \"a\")\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: an input no x-input declares",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(c where kind == \"a\")\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: an input that is not a list of records",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-input c list of text\nx-metric m = count(c where kind == \"a\")\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: or",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where kind == \"own\" or tag absent)\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: not",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where not tag absent)\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: parentheses",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where (kind == \"own\"))\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: empty where",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where)\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: missing literal",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where kind ==)\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: extra token",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where kind == \"own\" \"x\")\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: trailing and",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where kind == \"own\" and)\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: negative integer literal",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where n == -1)\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: integer literal with a leading zero",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where n == 03)\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: integer literal above 2^53 - 1",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where n == 9007199254740992)\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: text literal with an escape",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where kind == \"o\\\\\"wn\")\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: single = ",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where kind = \"own\")\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: a # in a text literal starts a comment",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where kind == \"o#wn\")\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: an operator joined to the field",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where kind== \"own\")\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: a literal joined to the next word",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where kind == \"own\"and tag absent)\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: unclosed text literal",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where kind == \"own)\nbegin audit\naudit where-probe\nexpect m == 0\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: NBSP between a field and its operator",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where kind\u00a0== \"own\")\nbegin audit\naudit where-probe\nexpect m == 2\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: NBSP inside a text literal",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where kind == \"o\u00a0wn\")\nbegin audit\naudit where-probe\nexpect m == 2\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: U+3000 between a field and its operator",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where kind\u3000== \"own\")\nbegin audit\naudit where-probe\nexpect m == 2\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: U+3000 inside a text literal",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where kind == \"o\u3000wn\")\nbegin audit\naudit where-probe\nexpect m == 2\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: U+001C inside the condition (not allowed in a law file)",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where kind\u001c== \"own\")\nbegin audit\naudit where-probe\nexpect m == 2\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count, law error: U+001F inside the condition (not allowed in a law file)",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count(b where kind\u001f== \"own\")\nbegin audit\naudit where-probe\nexpect m == 2\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": "exit 2"
+ },
+ {
+  "note": "filtered count: spaces after ( and before ) read",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count( b where tag absent )\nbegin audit\naudit where-probe\nexpect m == 2\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "verdict": "breaks",
+   "subject": "m"
+  }
+ },
+ {
+  "note": "filtered count: spaces after ( and before ) read, the count",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input b list of record(kind: text, tag: optional text, n: integer, w: number, xs: list of text)\nx-metric m = count( b where tag absent )\nbegin audit\naudit where-probe\nexpect m == 1\nend audit\n",
+  "inputs": {
+   "b": [
+    {
+     "kind": "own",
+     "tag": "a",
+     "n": 3,
+     "w": 1.5,
+     "xs": [
+      "p"
+     ]
+    },
+    {
+     "kind": "own",
+     "n": 3.0,
+     "w": 2,
+     "xs": []
+    },
+    {
+     "kind": "Own",
+     "tag": "b",
+     "n": 4,
+     "w": 3,
+     "xs": [
+      "q"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "verdict": "supports",
+   "subject": null
+  }
+ },
+ {
+  "note": "not a filtered count: count(where) counts an input named where",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input where list of text\nx-metric m = count(where)\nbegin audit\naudit where-probe\nexpect m == 2\nend audit\n",
+  "inputs": {
+   "where": [
+    "p",
+    "q"
+   ]
+  },
+  "expect": {
+   "verdict": "supports",
+   "subject": null
+  }
+ },
+ {
+  "note": "not a filtered count: count(bwhere) counts an input named bwhere",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input bwhere list of text\nx-metric m = count(bwhere)\nbegin audit\naudit where-probe\nexpect m == 2\nend audit\n",
+  "inputs": {
+   "bwhere": [
+    "p",
+    "q"
+   ]
+  },
+  "expect": {
+   "verdict": "supports",
+   "subject": null
+  }
+ },
+ {
+  "note": "not a filtered count: count(b wh ere) reads as today, a count of bwhere",
+  "law": "where_probe",
+  "law_text": "law where_probe\nkind audit\nx-input bwhere list of text\nx-metric m = count(b wh ere)\nbegin audit\naudit where-probe\nexpect m == 2\nend audit\n",
+  "inputs": {
+   "bwhere": [
+    "p",
+    "q"
+   ]
+  },
+  "expect": {
+   "verdict": "supports",
+   "subject": null
+  }
  }
 ]
