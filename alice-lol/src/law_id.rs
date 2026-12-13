@@ -482,6 +482,11 @@ impl AuditLaw {
                 e = e.u32(7).str(name).str(&expr.canonical());
             }
         }
+        // a filtered count: its semantics is written only when an x-metric is one, after the
+        // series semantics, so every law without one keeps its identifier
+        if self.metrics().iter().any(|(_, m)| m.is_filtered()) {
+            e = e.u32(8).bytes(&crate::law_input::AUDIT_WHERE_SEMANTICS_ID);
+        }
         e.finish()
     }
 }

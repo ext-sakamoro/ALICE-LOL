@@ -180,7 +180,9 @@ The measurements are the request inputs:
 ### Derived metrics
 
 ```
-derivation := count(<input>) | distinct(<input>[].<field>) | distinct(set(<input>[].<field>))
+derivation := count(<input>) | count(<input> where <cond> [and <cond>]...)
+            | distinct(<input>[].<field>) | distinct(set(<input>[].<field>))
+cond       := <field> == <literal> | <field> != <literal> | <field> absent | <field> present
 ```
 
 - `count(<input>)`: the number of elements of the list input.
@@ -189,6 +191,72 @@ derivation := count(<input>) | distinct(<input>[].<field>) | distinct(set(<input
 - When the field is `optional` and one element does not have it, the metric is not measured.
 - When the input is not measured (absent, or not matching its type), every metric derived from it is not measured.
 - Over an empty list, `count` and `distinct` are 0.
+
+#### Filtered count
+
+`count(<input> where <cond> and <cond> ...)` is the number of elements of the list input for which every condition holds. The conditions are read from left to right and stop at the first that does not hold.
+
+- `<field> == <literal>` holds when the element's field equals the literal, `<field> != <literal>` when it does not. A text equals a text literal only when the two texts are identical, character for character (`"Own"` is not `"own"`). An integer equals an integer literal when the two are the same integer (`3.0` in the request is the integer 3).
+- `<field> absent` holds when the element does not have the field, `<field> present` when it has it.
+- When the input is not measured (absent, or not matching its type), the metric is not measured, as for every derivation. An element that lacks a field that is not `optional` makes the input not match its type, so it never reaches a condition.
+- Over an empty list the metric is 0, and it is 0 when no element meets the conditions.
+
+The law file decides what a condition may say, so a law file that breaks one of these rules does not read (a request to it is an error of the request):
+
+- The input is declared by an `x-input` line as a `list of record(...)`, and each `<field>` is a field of that record.
+- `absent` and `present` name an `optional` field.
+- `==` and `!=` compare a field of type `text` with a text literal, or a field of type `integer` with an integer literal. A literal of the other type, a field of type `number` (exact equality of a fraction is not a rule), and a field that is a list or a record do not read.
+- `==` and `!=` on an `optional` field need an earlier condition of the same `where` that is `<field> present` for that field (`tag present and tag == "a"`). Without it the comparison would meet an element that lacks the field, and the law would have to say what that means.
+- The literals are those of rule laws: an integer is ASCII digits (`0`, or a digit 1-9 followed by digits) at most 2^53 - 1, with no sign; a text is `"`, characters other than `"` and `\`, and `"`, with no escapes.
+- Conditions are joined by `and` only. `or`, `not`, parentheses, an empty condition and a condition with a missing or an extra token do not read.
+- A count is filtered when the second word inside its parentheses is `where`; every other derivation reads as before. The words of a filtered count (the input, `where`, each field, operator, literal, `absent`, `present` and `and`) are separated by one or more spaces or tabs, and spaces or tabs may follow `(` and precede `)`. An operator or a literal joined to the word next to it (`kind== "own"`, `"own"and`) does not read. Spaces inside a text literal belong to it. A `#` starts a comment wherever it is, also inside a text literal, so a literal with `#` leaves the literal unclosed and the law file does not read. Its normal text, which the identifier of the law reads, writes them with one space each: `count(b where kind == "own" and tag absent)`.
+
+The meaning of a filtered count is measured, as the arithmetic of rule laws is (below). The measured text is, for each line of the second block below in order, the request line, ` -> `, the law's answer written as one line (`{"outputs": {"verdict": "<word>", "subject": "<name>"}}`, with `null` for no subject, the keys in that order, `, ` between two members and `: ` after a key, a text between `"` with `"` and `\` preceded by `\`) and a line feed; then, for each line of the third block in order, that line, ` -> `, `reads` or `law error` (whether the law of the first block with that line added before `begin audit` reads) and a line feed. Its SHA-256 is the pin `audit filtered count` of `AUDIT_WHERE_SEMANTICS_PINS`, and the fold of those pins, `AUDIT_WHERE_SEMANTICS_ID`, is in the identifier of every audit law one of whose `x-metric` lines is a filtered count (decided by reading the line, never by searching its text), and of no other, so the identifiers of the other audit laws do not move. A law that declares both an `x-series` and a filtered count has the series semantics folded in first, then the filtered count's.
+
+```text
+law where_semantics
+kind audit
+x-input b list of record(kind: text, tag: optional text, n: integer)
+x-metric own = count(b where kind == "own")
+x-metric other = count(b where kind != "own")
+x-metric untagged = count(b where tag absent)
+x-metric tagged = count(b where tag present)
+x-metric tag_a = count(b where tag present and tag == "a")
+x-metric own_untagged = count(b where kind == "own" and tag absent)
+x-metric threes = count(b where n == 3)
+begin audit
+audit where-semantics
+expect own == 2
+expect other == 1
+expect untagged == 1
+expect tagged == 2
+expect tag_a == 1
+expect own_untagged == 1
+expect threes == 2
+end audit
+```
+
+```text
+{"b": [{"kind": "own", "tag": "a", "n": 3}, {"kind": "own", "n": 3.0}, {"kind": "Own", "tag": "b", "n": 4}]}
+{"b": [{"kind": "own", "tag": "a", "n": 3}, {"kind": "own", "n": 3.0}, {"kind": "own", "tag": "b", "n": 4}]}
+{"b": [{"kind": "own", "tag": "a", "n": 3}, {"kind": "own", "tag": "c", "n": 3}, {"kind": "Own", "tag": "b", "n": 4}]}
+{"b": [{"kind": "own", "tag": "a", "n": 3}, {"kind": "own", "n": 3}, {"kind": "Own", "tag": "a", "n": 4}]}
+{"b": [{"kind": "own", "tag": "a", "n": 3}, {"kind": "own", "n": 3}, {"kind": "Own", "tag": "b", "n": 3}]}
+{"b": [{"kind": "own", "tag": "a", "n": 3}, {"kind": "own", "n": 3}, {"tag": "b", "n": 4}]}
+{"b": []}
+{}
+```
+
+```text
+x-metric e1 = count(b where tag present and tag != "a")
+x-metric e2 = count(b where tag == "a")
+x-metric e3 = count(b where tag != "a")
+x-metric e4 = count(b where kind == 3)
+x-metric e5 = count(b where n == "3")
+x-metric e6 = count(b where kind absent)
+x-metric e7 = count(b where n present)
+x-metric e8 = count(b where tag present and tag == "a" and n != 4)
+```
 
 The verdict is found by checking in this fixed order, whatever the order of the lines:
 
