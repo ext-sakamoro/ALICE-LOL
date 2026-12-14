@@ -151,6 +151,15 @@ fn main() -> ExitCode {
 /// One line per material the hand can hold, for a program to read: the values in SI units and the
 /// exact bits of the derived stiffness
 fn print_grips(bound: &alice_lol::world_law::BoundWorld) {
+    let rain = bound.rain();
+    if let Some(tau) = rain.cloud_optical_depth {
+        let basis = match rain.cloud_optical_depth_basis {
+            Some(alice_lol::world_law::Basis::Measured) => "measured",
+            Some(alice_lol::world_law::Basis::Assumed) => "assumed",
+            None => "none",
+        };
+        println!("rain_cloud: optical_depth={tau} basis={basis}");
+    }
     if let Some(h) = bound.hand() {
         println!(
             "hand_skin: youngs_modulus_pa={} poisson_ratio={}",

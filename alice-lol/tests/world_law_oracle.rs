@@ -622,6 +622,7 @@ material: mochi_5d_30c
     1.0000e2 Hz: storage 1.6218e7 Pa, loss 1.9953e6 Pa, loss tangent 0.1230
 hand: skin Young's modulus 3.1000e5 Pa (assumed, not measured, reported values spread over 4.0000e4..3.1000e5 Pa), Poisson's ratio 0.480 (assumed, not measured)
 rain: on, 4.000 mm an hour, 0.001111 kg of water on each square metre each second
+rain: the cloud it falls from has optical depth 30 (assumed, not measured)
 "
     );
     let dry = law.bind(&[("raining", Switch(false))]).unwrap().describe();
@@ -646,7 +647,7 @@ fn the_bits_are_the_recorded_ones() {
     let law = WorldLaw::from_file(MOCHI).unwrap();
     assert_eq!(
         hex(&law.law_id()),
-        "9446884f2d8eee535eca7ef5f35fd89b47df68cba9ef34e4cd52fd0d0cce9976"
+        "cd0e491f3e6dbdc71c514eabf6818c25852443bbd29159640831d4d48343dd84"
     );
     let w = law.bind(&[("strength", Number(7.5))]).unwrap();
     // 7.5/3600 as its exact f64 bits
@@ -1086,4 +1087,104 @@ fn a_contact_angle_is_stated_with_its_basis_and_range() {
     );
     // the mochi law reads
     assert!(WorldLaw::from_file(MOCHI).is_ok());
+}
+
+/// The rain may state the optical depth of the cloud it falls from (dimensionless, the column's extinction of light), with
+/// its basis: what takes sunlight and moonlight away while it rains. Its range is above 0 and at most 2^53; it needs the rain
+/// lines, it reads after `rain_rate` and is bound with the parameters; a law that does not state it keeps its identifier,
+/// and stating it is part of the identifier
+#[test]
+fn a_rain_cloud_optical_depth_is_stated_with_its_basis_and_range() {
+    const RAIN: &str = "param heavy number = 4 range 0 100\nrain = on\nrain_rate = heavy\n";
+    let law = WorldLaw::from_file(&format!(
+        "{ONE}{RAIN}param cloud number = 30 range 0 100\nrain_cloud_tau = cloud\nrain_cloud_tau basis assumed\n"
+    ))
+    .unwrap();
+    let light = law.bind(&[]).unwrap().rain();
+    assert_eq!(light.cloud_optical_depth, Some(30.0));
+    assert_eq!(light.cloud_optical_depth_basis, Some(Basis::Assumed));
+    let thick = law.bind(&[("cloud", Number(60.0))]).unwrap().rain();
+    assert_eq!(
+        thick.cloud_optical_depth,
+        Some(60.0),
+        "bound with the parameters"
+    );
+    // a stated input of its own: the rain rate does not move it
+    let heavy = law.bind(&[("heavy", Number(20.0))]).unwrap().rain();
+    assert_eq!(heavy.cloud_optical_depth, Some(30.0));
+    // the depth is part of what the law says: two laws apart only in it have different ids
+    let at = |tau: &str| {
+        WorldLaw::from_file(&format!("{ONE}{RAIN}rain_cloud_tau = {tau}\n"))
+            .unwrap()
+            .law_id()
+    };
+    assert_ne!(at("30"), at("60"));
+    // the edges are in it; 0 and below are not, nor past 2^53
+    for edge in ["0.001", "9007199254740992"] {
+        assert!(
+            WorldLaw::from_file(&format!("{ONE}{RAIN}rain_cloud_tau = {edge}\n"))
+                .unwrap()
+                .bind(&[])
+                .is_ok(),
+            "{edge}"
+        );
+    }
+    for out in ["0", "-1", "9007199254740994"] {
+        let refused = WorldLaw::from_file(&format!("{ONE}{RAIN}rain_cloud_tau = {out}\n"))
+            .map_or(true, |l| l.bind(&[]).is_err());
+        assert!(refused, "{out} is not an optical depth");
+    }
+    // without the rain lines, before rain_rate, twice, or a basis with no value: refused when read
+    refused(&format!("{ONE}rain_cloud_tau = 30\n"), 6, "rain_rate");
+    refused(
+        &format!("{ONE}rain = on\nrain_cloud_tau = 30\nrain_rate = 4\n"),
+        7,
+        "rain_rate",
+    );
+    refused(
+        &format!("{ONE}{RAIN}rain_cloud_tau = 30\nrain_cloud_tau = 31\n"),
+        10,
+        "second",
+    );
+    refused(
+        &format!("{ONE}{RAIN}rain_cloud_tau basis measured\n"),
+        9,
+        "not stated",
+    );
+    // not stated: the rain has none, and the identifier is the one it had
+    let plain = WorldLaw::from_file(&format!("{ONE}{RAIN}")).unwrap();
+    assert_eq!(plain.bind(&[]).unwrap().rain().cloud_optical_depth, None);
+    let stated = WorldLaw::from_file(&format!("{ONE}{RAIN}rain_cloud_tau = 30\n")).unwrap();
+    assert_ne!(
+        plain.law_id(),
+        stated.law_id(),
+        "the optical depth is part of the identifier"
+    );
+    let with_basis = WorldLaw::from_file(&format!(
+        "{ONE}{RAIN}rain_cloud_tau = 30\nrain_cloud_tau basis assumed\n"
+    ))
+    .unwrap();
+    assert_ne!(
+        stated.law_id(),
+        with_basis.law_id(),
+        "the basis is part of it too"
+    );
+    // the plain text says it while it rains
+    let said = law.bind(&[]).unwrap().describe();
+    assert!(
+        said.contains("the cloud it falls from has optical depth 30 (assumed, not measured)"),
+        "{said}"
+    );
+    // the mochi law states one raining cloud (ISCCP nimbostratus, optical depth above 23) as its own input:
+    // the same under the light and the heavy rain, so the heavier rain is never under a thinner cloud
+    let mochi = WorldLaw::from_file(MOCHI).unwrap();
+    let t0 = mochi.bind(&[]).unwrap().rain().cloud_optical_depth.unwrap();
+    let t1 = mochi
+        .bind(&[("strength", Number(20.0))])
+        .unwrap()
+        .rain()
+        .cloud_optical_depth
+        .unwrap();
+    assert!(t0 > 23.0 && t1 >= t0, "{t0} {t1}");
+    assert_eq!(t1, t0, "the cloud is not derived from the rain rate");
 }

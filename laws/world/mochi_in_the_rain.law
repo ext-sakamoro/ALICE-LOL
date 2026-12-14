@@ -79,3 +79,7 @@ hand_poisson_ratio = 0.48
 hand_poisson_ratio basis assumed
 rain = raining
 rain_rate = strength
+# the cloud the rain falls from: a stated input of this law, chosen and not measured over a place
+source rain cloud: a raining cloud is nimbostratus, whose optical depth in the ISCCP cloud classes is above 23 (Rossow and Schiffer, Bull. Amer. Meteor. Soc. 80(11):2261-2287 (1999)); 30 is chosen inside that class, assumed and not derived from the rain rate, the same under every strength of this law
+rain_cloud_tau = 30
+rain_cloud_tau basis assumed

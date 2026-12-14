@@ -50,6 +50,10 @@
 //!   range the reported values span, and the plain text then gives the grip stiffness over it
 //! - `rain = on|off|<switch>` and `rain_rate = <expr>` (millimetres an hour): both or neither;
 //!   neither means the law says nothing about rain, which reads as no rain
+//! - `rain_cloud_tau = <expr>` (dimensionless, above 0 and at most 2^53), after `rain_rate` and
+//!   optionally followed by `rain_cloud_tau basis measured|assumed`: the optical depth of the cloud
+//!   the rain falls from, what takes sunlight and moonlight away while it rains. The law states it;
+//!   how light passes a cloud of that depth is not computed here
 //!
 //! Expressions read `pi`, the number parameters and the earlier `let` values. Every name is
 //! declared once. A material states `density`, `friction` and `bounce`; a field it leaves out of
@@ -379,6 +383,8 @@ enum RainSwitch {
 struct Rain {
     switch: RainSwitch,
     rate: Line,
+    /// the optical depth of the raining cloud and how it was obtained, when the law says
+    cloud_tau: Option<(Line, Option<Basis>)>,
 }
 
 /// A world law as read
@@ -514,6 +520,11 @@ pub struct BoundRain {
     pub on: bool,
     /// the strength stated by the law in mm/h, whether or not it rains now
     pub rate_mm_per_hour: f64,
+    /// the optical depth of the cloud the rain falls from (dimensionless, above 0), when the law
+    /// states it, whether or not it rains now
+    pub cloud_optical_depth: Option<f64>,
+    /// how `cloud_optical_depth` was obtained, when the law says
+    pub cloud_optical_depth_basis: Option<Basis>,
 }
 
 impl BoundRain {
@@ -626,6 +637,7 @@ impl WorldLaw {
         let mut hand = HandLines::default();
         let mut rain_switch: Option<(usize, RainSwitch)> = None;
         let mut rain_rate: Option<Line> = None;
+        let mut cloud_tau: Option<(Line, Option<Basis>)> = None;
         for (k, raw) in lines.iter().enumerate() {
             let line = k + 1;
             if raw.chars().any(|c| c.is_control() && c != '\t') {
@@ -684,6 +696,40 @@ impl WorldLaw {
                     };
                     rain_rate = Some(law.line(line, "rain_rate", v)?);
                 }
+                "rain_cloud_tau" => {
+                    if rain_rate.is_none() {
+                        return Err(err(line, "`rain_cloud_tau` before `rain_rate`"));
+                    }
+                    if let Some(word) = rest.strip_prefix("basis ") {
+                        let basis = basis_word(line, word.trim())?;
+                        match &mut cloud_tau {
+                            None => {
+                                return Err(err(
+                                    line,
+                                    "`rain_cloud_tau` is not stated before its basis",
+                                ))
+                            }
+                            Some((_, Some(_))) => {
+                                return Err(err(
+                                    line,
+                                    "the basis of `rain_cloud_tau` is given twice",
+                                ))
+                            }
+                            Some((_, slot)) => *slot = Some(basis),
+                        }
+                        continue;
+                    }
+                    if cloud_tau.is_some() {
+                        return Err(err(line, "a second `rain_cloud_tau` line"));
+                    }
+                    let Some(v) = after_equals(rest) else {
+                        return Err(err(
+                            line,
+                            "`rain_cloud_tau = <expression>` or `rain_cloud_tau basis measured|assumed` expected",
+                        ));
+                    };
+                    cloud_tau = Some((law.line(line, "rain_cloud_tau", v)?, None));
+                }
                 "hand_youngs_modulus" | "hand_poisson_ratio" => {
                     hand.read(&law, line, word, rest)?;
                 }
@@ -695,7 +741,7 @@ impl WorldLaw {
             return Err(err(0, "not a world law (no `kind world`)"));
         }
         law.hand = hand.finish()?;
-        law.finish(rain_switch, rain_rate)?;
+        law.finish(rain_switch, rain_rate, cloud_tau)?;
         law.bind(&[])
             .map_err(|e| err(0, format!("with the default parameters: {e}")))?;
         Ok(law)
@@ -706,10 +752,15 @@ impl WorldLaw {
         &mut self,
         rain_switch: Option<(usize, RainSwitch)>,
         rain_rate: Option<Line>,
+        cloud_tau: Option<(Line, Option<Basis>)>,
     ) -> Result<(), WorldLawError> {
         let law = self;
         law.rain = match (rain_switch, rain_rate) {
-            (Some((_, switch)), Some(rate)) => Some(Rain { switch, rate }),
+            (Some((_, switch)), Some(rate)) => Some(Rain {
+                switch,
+                rate,
+                cloud_tau,
+            }),
             (None, None) => None,
             (Some((at, _)), None) => return Err(err(at, "`rain` without `rain_rate`")),
             (None, Some(r)) => return Err(err(r.at, "`rain_rate` without `rain`")),
@@ -1081,7 +1132,18 @@ impl WorldLaw {
                     RainSwitch::Fixed(b) => h.u32(1).u32(u32::from(*b)),
                     RainSwitch::Named(n) => h.u32(2).str(n),
                 };
-                r.rate.expr.hash_into(h)
+                let h = r.rate.expr.hash_into(h);
+                // nothing is added when the cloud is not stated, so such a law keeps its identifier
+                match &r.cloud_tau {
+                    None => h,
+                    Some((t, basis)) => {
+                        let h = t.expr.hash_into(h.str("rain_cloud_tau"));
+                        match basis {
+                            None => h.u32(0),
+                            Some(b) => h.u32(1).u32(u32::from(*b == Basis::Measured)),
+                        }
+                    }
+                }
             }
         };
         h = match &self.hand {
@@ -1154,6 +1216,8 @@ impl WorldLaw {
                 BoundRain {
                     on: false,
                     rate_mm_per_hour: 0.0,
+                    cloud_optical_depth: None,
+                    cloud_optical_depth_basis: None,
                 },
                 false,
             ),
@@ -1166,6 +1230,20 @@ impl WorldLaw {
                         range: "in 0..=2^53",
                     });
                 }
+                let cloud = match &r.cloud_tau {
+                    None => None,
+                    Some((t, _)) => {
+                        let tau = eval(t, &slots)?;
+                        if !(tau > 0.0 && tau <= MAX_VALUE) {
+                            return Err(BindError::OutOfRange {
+                                line: t.at,
+                                name: t.name.clone(),
+                                range: "above 0 and at most 2^53",
+                            });
+                        }
+                        Some(tau + 0.0)
+                    }
+                };
                 let on = match &r.switch {
                     RainSwitch::Fixed(b) => *b,
                     RainSwitch::Named(n) => switches
@@ -1177,6 +1255,8 @@ impl WorldLaw {
                     BoundRain {
                         on,
                         rate_mm_per_hour: rate + 0.0,
+                        cloud_optical_depth: cloud,
+                        cloud_optical_depth_basis: r.cloud_tau.as_ref().and_then(|(_, b)| *b),
                     },
                     true,
                 )
@@ -1515,6 +1595,14 @@ impl BoundWorld {
                     r.rate_mm_per_hour,
                     r.mass_flux()
                 );
+                if let Some(tau) = r.cloud_optical_depth {
+                    let _ = writeln!(
+                        s,
+                        "rain: the cloud it falls from has optical depth {tau} ({})",
+                        r.cloud_optical_depth_basis
+                            .map_or("basis not stated", Basis::word)
+                    );
+                }
             } else {
                 let _ = writeln!(s, "rain: off");
             }
