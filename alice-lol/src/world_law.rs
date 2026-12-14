@@ -697,38 +697,7 @@ impl WorldLaw {
                     rain_rate = Some(law.line(line, "rain_rate", v)?);
                 }
                 "rain_cloud_tau" => {
-                    if rain_rate.is_none() {
-                        return Err(err(line, "`rain_cloud_tau` before `rain_rate`"));
-                    }
-                    if let Some(word) = rest.strip_prefix("basis ") {
-                        let basis = basis_word(line, word.trim())?;
-                        match &mut cloud_tau {
-                            None => {
-                                return Err(err(
-                                    line,
-                                    "`rain_cloud_tau` is not stated before its basis",
-                                ))
-                            }
-                            Some((_, Some(_))) => {
-                                return Err(err(
-                                    line,
-                                    "the basis of `rain_cloud_tau` is given twice",
-                                ))
-                            }
-                            Some((_, slot)) => *slot = Some(basis),
-                        }
-                        continue;
-                    }
-                    if cloud_tau.is_some() {
-                        return Err(err(line, "a second `rain_cloud_tau` line"));
-                    }
-                    let Some(v) = after_equals(rest) else {
-                        return Err(err(
-                            line,
-                            "`rain_cloud_tau = <expression>` or `rain_cloud_tau basis measured|assumed` expected",
-                        ));
-                    };
-                    cloud_tau = Some((law.line(line, "rain_cloud_tau", v)?, None));
+                    law.read_cloud_tau(line, rest, rain_rate.is_some(), &mut cloud_tau)?;
                 }
                 "hand_youngs_modulus" | "hand_poisson_ratio" => {
                     hand.read(&law, line, word, rest)?;
@@ -839,6 +808,44 @@ impl WorldLaw {
         );
         names.extend(self.lets.iter().map(|l| l.name.as_str()));
         names
+    }
+
+    /// One `rain_cloud_tau` line: the depth (`= <expr>`, once, after `rain_rate`) or its basis (`basis
+    /// measured|assumed`, once, after the depth)
+    fn read_cloud_tau(
+        &self,
+        line: usize,
+        rest: &str,
+        rate_stated: bool,
+        cloud_tau: &mut Option<(Line, Option<Basis>)>,
+    ) -> Result<(), WorldLawError> {
+        if !rate_stated {
+            return Err(err(line, "`rain_cloud_tau` before `rain_rate`"));
+        }
+        if let Some(word) = rest.strip_prefix("basis ") {
+            let basis = basis_word(line, word.trim())?;
+            return match cloud_tau {
+                None => Err(err(line, "`rain_cloud_tau` is not stated before its basis")),
+                Some((_, Some(_))) => {
+                    Err(err(line, "the basis of `rain_cloud_tau` is given twice"))
+                }
+                Some((_, slot)) => {
+                    *slot = Some(basis);
+                    Ok(())
+                }
+            };
+        }
+        if cloud_tau.is_some() {
+            return Err(err(line, "a second `rain_cloud_tau` line"));
+        }
+        let Some(v) = after_equals(rest) else {
+            return Err(err(
+                line,
+                "`rain_cloud_tau = <expression>` or `rain_cloud_tau basis measured|assumed` expected",
+            ));
+        };
+        *cloud_tau = Some((self.line(line, "rain_cloud_tau", v)?, None));
+        Ok(())
     }
 
     fn line(&self, at: usize, name: &str, text: &str) -> Result<Line, WorldLawError> {
