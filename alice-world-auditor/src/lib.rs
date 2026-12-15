@@ -863,6 +863,11 @@ pub fn audit(
     if let Err(step) = drive_world(&mut world, &optimal.actions, dir, params) {
         use alice_physics::world_participant::{StepError, WorldFault};
         return match step.refusal {
+            // The engine turns a rigid overflow into this fault only in a world with
+            // participants (without them the overflow stays the flag read below and the step
+            // returns Ok). The replay world holds the body and the config only, so no world
+            // built here raises it today; the arm keeps the verdict the flag gives should the
+            // replay world ever carry participants.
             StepError::FaultRaised(WorldFault::RigidOverflow)
             | StepError::Faulted(WorldFault::RigidOverflow) => {
                 Audit::Undecided(UndecidedCause::Overflow(optimal))
