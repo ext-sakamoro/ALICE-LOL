@@ -25,9 +25,12 @@
 //! `dt` are not dyadic; only the position carries the rounding.
 #![cfg(feature = "physics")]
 
+use alice_physics::sdf_collider::{SdfCollider, SdfField, WalledFieldRefusal};
+use alice_physics::world_participant::StepError;
+use alice_physics::QuatFix;
 use alice_physics::{Fix128, PhysicsConfig, PhysicsWorld, RigidBody, Vec3Fix};
 use alice_world_auditor::{
-    audit, plan, Aabb, Action, Audit, Goal, Params, UndecidedCause, Verdict, Violation,
+    audit, plan, Aabb, Action, Audit, Goal, Params, PlanError, UndecidedCause, Verdict, Violation,
 };
 use glam::Vec3;
 
@@ -59,8 +62,34 @@ const fn rest_goal(lo: f32, hi: f32) -> Goal {
 
 /// Replays `actions` the way the documented injection works (frame-head
 /// velocity impulse of `+-a*dt` along `dir`, then one `step(dt)`), returning
-/// the final world. Written here, not taken from the crate, so the oracle
-/// does not share code with the checker it judges.
+/// the world and, if the engine refused a step, that frame's index and the
+/// refusal (the replay stops there). Written here, not taken from the crate,
+/// so the oracle does not share code with the checker it judges.
+fn replay_steps(
+    body: &RigidBody,
+    config: PhysicsConfig,
+    actions: &[Action],
+    a: f32,
+    dt: f32,
+    dir: f32,
+) -> (PhysicsWorld, Result<(), (usize, StepError)>) {
+    let mut w = PhysicsWorld::new(config);
+    w.add_body(*body);
+    let dv = Fix128::from_f32(a * dt * dir);
+    for (frame, act) in actions.iter().enumerate() {
+        match act {
+            Action::Accelerate => w.bodies[0].velocity.x = w.bodies[0].velocity.x + dv,
+            Action::Decelerate => w.bodies[0].velocity.x = w.bodies[0].velocity.x - dv,
+            _ => {}
+        }
+        if let Err(refusal) = w.step(Fix128::from_f32(dt)) {
+            return (w, Err((frame, refusal)));
+        }
+    }
+    (w, Ok(()))
+}
+
+/// [`replay_steps`] of a scene whose every step the engine takes.
 fn replay(
     body: &RigidBody,
     config: PhysicsConfig,
@@ -69,17 +98,8 @@ fn replay(
     dt: f32,
     dir: f32,
 ) -> PhysicsWorld {
-    let mut w = PhysicsWorld::new(config);
-    w.add_body(*body);
-    let dv = Fix128::from_f32(a * dt * dir);
-    for act in actions {
-        match act {
-            Action::Accelerate => w.bodies[0].velocity.x = w.bodies[0].velocity.x + dv,
-            Action::Decelerate => w.bodies[0].velocity.x = w.bodies[0].velocity.x - dv,
-            _ => {}
-        }
-        w.step(Fix128::from_f32(dt));
-    }
+    let (w, steps) = replay_steps(body, config, actions, a, dt, dir);
+    assert_eq!(steps, Ok(()), "the engine refused a step of the replay");
     w
 }
 
@@ -464,12 +484,77 @@ fn undecided_when_the_replay_overflows_even_though_the_final_state_looks_like_th
     assert_eq!(p.actions, vec![Action::Accelerate], "D = 3 in [1, 3]");
     // premise: the replay overflows, and its final position is the closed
     // form above, inside the target (so it would satisfy `PositionWithin`)
+    // a world without participants takes the overflowing step (Ok) and keeps
+    // the overflow as its flag, not as a fault
     let w = replay(&body, config, &p.actions, a, dt, 1.0);
     assert!(w.overflow_detected(), "premise: the replay overflows");
     assert_eq!(
         w.bodies[0].position,
         Vec3Fix::new(Fix128::from_int(3), g, Fix128::ZERO),
         "premise: x moved one substep, then the position was kept"
+    );
+}
+
+/// The plane `y = 0` declared with walls of clearance 0.25.
+struct WalledPlane;
+
+impl SdfField for WalledPlane {
+    fn distance(&self, _x: f32, y: f32, _z: f32) -> f32 {
+        y
+    }
+    fn normal(&self, _x: f32, _y: f32, _z: f32) -> (f32, f32, f32) {
+        (0.0, 1.0, 0.0)
+    }
+    fn wall_clearance(&self) -> f32 {
+        0.25
+    }
+}
+
+/// `plan` drives the caller's world, so a step that world refuses is
+/// returned with the plan and the refused frame: a walled SDF collider whose
+/// clearance (0.25) does not cover the body's collision radius (0.5) refuses
+/// the first frame (`WalledField`, checked before anything is written), and
+/// the body stays where it was.
+#[test]
+fn plan_returns_the_refused_frame_when_the_world_refuses_a_step() {
+    let mut w = PhysicsWorld::new(lattice_config());
+    w.set_sdf_collision_radius(Fix128::from_ratio(1, 10));
+    w.add_body(body_at(0.0));
+    w.add_sdf_collider(
+        SdfCollider::new_static(
+            Box::new(WalledPlane),
+            Vec3Fix::from_f32(0.0, -10.0, 0.0),
+            QuatFix::IDENTITY,
+        )
+        .expect("a positive clearance"),
+    )
+    .expect("0.1 is within 0.25");
+    w.set_sdf_collision_radius(Fix128::from_ratio(1, 2));
+    let goal = rest_goal(99.9, 100.1);
+    let got = plan(&mut w, &goal, &Params::new(A, DT, BUDGET));
+    let Err(PlanError::StepRefused { plan: p, step }) = got else {
+        panic!("expected StepRefused, got {got:?}")
+    };
+    assert!(!p.actions.is_empty());
+    assert_eq!(step.frame, 0);
+    // the reach is the radius plus the step's speculative margin (the first
+    // frame's impulse gives the body a speed), so at least 0.5
+    assert!(
+        matches!(
+            step.refusal,
+            StepError::WalledField {
+                body: 0,
+                collider: 0,
+                refusal: WalledFieldRefusal::ReachOverClearance { reach, clearance },
+            } if reach >= 0.5 && clearance == 0.25
+        ),
+        "{:?}",
+        step.refusal
+    );
+    assert_eq!(
+        w.bodies[0].position,
+        body_at(0.0).position,
+        "a step refused before it runs writes nothing"
     );
 }
 
