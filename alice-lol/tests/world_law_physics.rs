@@ -234,8 +234,8 @@ fn rebound_apex(bounce: &str) -> f64 {
     let dt = fix(1, 60);
     // (height, vertical velocity) at each frame end
     let mut frames = Vec::with_capacity(180);
-    for _ in 0..180 {
-        w.step(dt);
+    for frame in 0..180 {
+        assert_eq!(w.step(dt), Ok(()), "the engine refused frame {frame}");
         let body = &w.bodies[ball];
         frames.push((body.position.y.to_f64() - 0.5, body.velocity.y.to_f64()));
     }
