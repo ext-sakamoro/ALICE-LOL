@@ -66,6 +66,8 @@ fn every_case_of_the_table_reads_or_refuses_as_written() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    // the counts are printed so a report quotes them from this line (cargo test -- --nocapture)
+    println!("sequence law cases: {reads} read, {refuses} refused");
     // the table has teeth on both sides, and it was read at all
     assert!(reads >= 10, "only {reads} accepted cases in the table");
     assert!(refuses >= 30, "only {refuses} refused cases in the table");

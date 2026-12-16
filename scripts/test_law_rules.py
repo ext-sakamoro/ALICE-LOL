@@ -1213,6 +1213,7 @@ class Sequence(unittest.TestCase):
                     R.read_sequence_law(law)
                 self.assertIn(phrase, str(cm.exception), name)
                 refuses += 1
+        print(f"sequence law cases: {reads} read, {refuses} refused", file=sys.stderr)
         self.assertGreaterEqual(reads, 10)
         self.assertGreaterEqual(refuses, 30)
 

@@ -225,6 +225,20 @@ over panels as p
 rule some hard: any d in p.notes: any q after d: true
 example {"panels": [{"notes": []}]}
 
+=== before a variable bound by in | refuses | not bound to the sequence
+kind sequence
+x-input panels list of record(notes: list of record(who: text))
+over panels as p
+rule some hard: any d in p.notes: any q before d: true
+example {"panels": [{"notes": []}]}
+
+=== except a variable bound by in | refuses | not bound to the sequence
+kind sequence
+x-input panels list of record(notes: list of record(who: text))
+over panels as p
+rule some hard: all d in p.notes: all q except d: true
+example {"panels": [{"notes": []}]}
+
 === after a variable that is not in scope | refuses | not in scope
 kind sequence
 x-input panels list of record(beats: list of text)
