@@ -390,13 +390,13 @@ pub const MEMORY_SEMANTICS_ID: [u8; 32] =
 /// shares no expression with the other kinds, so this is its one pin. The oracle recomputes it
 /// and the fold.
 pub const SEQUENCE_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[(
-    "rule sequence: every element in order; after, before and except leave the element out; an empty range is false for any and true for all; a group reports its strongest failing rule once; first reports once",
-    hex32("dcd6c9e889a9631f628242e336e034d01f106032e62c1e766fcbca3d9d5d1dc1"),
+    "rule sequence: every element in order; after, before, except and next leave the element out; next is the one element right after; an empty range is false for any and true for all; a group reports its strongest failing rule once; first reports once",
+    hex32("04d730930ef2d23eb3856c2ac6a7e0cb010b1f8a59aa08fffc96ff869a8e90c6"),
 )];
 
 /// The fold of [`SEQUENCE_SEMANTICS_PINS`] (the oracle checks the two agree)
 pub const SEQUENCE_SEMANTICS_ID: [u8; 32] =
-    hex32("1edbfdb6b746bf942897cdef2e53a9041f6b49c88416fadc065cfc322545d499");
+    hex32("5df98e752433f55f545ffd0183bf29bd8f2b61f38530c5ef8343bb1c4bfa4811");
 
 /// The fold of [`STATUTE_SEMANTICS_PINS`] (the oracle checks the two agree)
 pub const STATUTE_SEMANTICS_ID: [u8; 32] =

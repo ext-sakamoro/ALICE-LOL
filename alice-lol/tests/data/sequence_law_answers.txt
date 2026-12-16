@@ -77,3 +77,35 @@ example {"panels": [{"flag": true, "flags": [true], "who": "x"}], "title": "x"}
 --- a scalar input of another type | {"panels": [{"flag": true, "flags": [true], "who": "x"}], "title": 3} | {"outputs": {"compared": 0, "violations": null, "undecided": "`title` does not have its type"}}
 # the sequence input missing is an error even when the other input is there
 --- sequence missing | {"title": "x"} | {"error": ""}
+
+=== law turn
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule turn hard: has(p.beats, "Cliff") implies any q next p: has(q.beats, "Reveal")
+example {"panels": [{"beats": ["Cliff"]}, {"beats": ["Reveal"]}]}
+--- the reveal right after the cliff | {"panels": [{"beats": ["Cliff"]}, {"beats": ["Reveal"]}]} | {"outputs": {"compared": 2, "violations": [], "undecided": null}}
+--- the next panel is not the reveal | {"panels": [{"beats": ["Cliff"]}, {"beats": ["X"]}]} | {"outputs": {"compared": 2, "violations": ["0 turn hard"], "undecided": null}}
+--- a cliff as the only panel: next is empty, any is false | {"panels": [{"beats": ["Cliff"]}]} | {"outputs": {"compared": 1, "violations": ["0 turn hard"], "undecided": null}}
+--- a cliff as the last panel: next is empty | {"panels": [{"beats": ["X"]}, {"beats": ["Cliff"]}]} | {"outputs": {"compared": 2, "violations": ["1 turn hard"], "undecided": null}}
+--- the reveal two panels later satisfies after, not next | {"panels": [{"beats": ["Cliff"]}, {"beats": ["X"]}, {"beats": ["Reveal"]}]} | {"outputs": {"compared": 3, "violations": ["0 turn hard"], "undecided": null}}
+--- the reveal in the cliff panel itself does not count: next never contains the element | {"panels": [{"beats": ["Cliff", "Reveal"]}, {"beats": ["X"]}]} | {"outputs": {"compared": 2, "violations": ["0 turn hard"], "undecided": null}}
+
+=== law turn2
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule turn2 hard: has(p.beats, "Cliff") implies any q next p: any r next q: has(r.beats, "Reveal")
+example {"panels": [{"beats": ["Cliff"]}, {"beats": []}, {"beats": ["Reveal"]}]}
+--- the reveal two panels later | {"panels": [{"beats": ["Cliff"]}, {"beats": ["X"]}, {"beats": ["Reveal"]}]} | {"outputs": {"compared": 3, "violations": [], "undecided": null}}
+--- the reveal right after is one too early for a nested next | {"panels": [{"beats": ["Cliff"]}, {"beats": ["Reveal"]}, {"beats": ["X"]}]} | {"outputs": {"compared": 3, "violations": ["0 turn2 hard"], "undecided": null}}
+--- no second panel after: the inner range is empty | {"panels": [{"beats": ["Cliff"]}, {"beats": ["X"]}]} | {"outputs": {"compared": 2, "violations": ["0 turn2 hard"], "undecided": null}}
+
+=== law quiet
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule quiet soft: has(p.beats, "Cliff") implies all q next p: empty(q.beats)
+example {"panels": [{"beats": ["Cliff"]}, {"beats": []}]}
+--- a cliff as the only panel: next is empty, all is true | {"panels": [{"beats": ["Cliff"]}]} | {"outputs": {"compared": 1, "violations": [], "undecided": null}}
+--- the next panel is not empty | {"panels": [{"beats": ["Cliff"]}, {"beats": ["Reveal"]}]} | {"outputs": {"compared": 2, "violations": ["0 quiet soft"], "undecided": null}}

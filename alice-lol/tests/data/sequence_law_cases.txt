@@ -520,3 +520,66 @@ x-input panels list of record(beats: list of text)
 over panels as p
 rule some hard: empty(p.beats)
 example {"panels": [{"beats": []}]}
+
+=== next on the middle element | reads
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule turn hard: has(p.beats, "Cliff") implies any q next p: has(q.beats, "Reveal")
+example {"panels": [{"beats": []}, {"beats": ["Cliff"]}, {"beats": ["Reveal"]}]}
+
+=== next on the last element (empty range, the rule does not fire there) | reads
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule turn hard: has(p.beats, "Cliff") implies any q next p: has(q.beats, "Reveal")
+example {"panels": [{"beats": ["Cliff"]}, {"beats": ["Reveal"]}, {"beats": []}]}
+
+=== next on the first element | reads
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule turn hard: has(p.beats, "Cliff") implies any q next p: has(q.beats, "Reveal")
+example {"panels": [{"beats": ["Cliff"]}, {"beats": ["Reveal"]}]}
+
+=== nested next (two elements later) | reads
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule turn2 hard: has(p.beats, "Cliff") implies any q next p: any r next q: has(r.beats, "Reveal")
+example {"panels": [{"beats": ["Cliff"]}, {"beats": []}, {"beats": ["Reveal"]}]}
+
+=== all over next | reads
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule quiet soft: has(p.beats, "Cliff") implies all q next p: empty(q.beats)
+example {"panels": [{"beats": ["Cliff"]}, {"beats": []}]}
+
+=== next and after in one rule | reads
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule soon hard: has(p.beats, "Cliff") implies (any q next p: has(q.beats, "Reveal")) or (any q after p: has(q.beats, "Rescue"))
+example {"panels": [{"beats": ["Cliff"]}, {"beats": []}, {"beats": ["Rescue"]}]}
+
+=== next with an unbound variable | refuses | `z` is not in scope
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule turn hard: any q next z: true
+example {"panels": [{"beats": []}]}
+
+=== next with a variable bound by in | refuses | `next t`: `t` is not bound to the sequence
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule turn hard: any t in p.beats: any q next t: true
+example {"panels": [{"beats": []}]}
+
+=== next with no variable after it | refuses | `next <variable>`
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule turn hard: any q next 1: true
+example {"panels": [{"beats": []}]}

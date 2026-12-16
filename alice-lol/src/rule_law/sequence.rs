@@ -4,7 +4,8 @@
 //! This module reads a sequence law ([`sequence_law_from_file`]): the typed inputs (the types of
 //! `x-input` of the quantitative laws, [`InputType`]), the `over` line that names the sequence
 //! and its element variable, the `rule` lines (boolean expressions with the ordered quantifiers
-//! `any` / `all` over `after` / `before` / `except` / `in`), the `group` lines and the `example`.
+//! `any` / `all` over `after` / `before` / `except` / `next` / `in`), the `group` lines and the
+//! `example`.
 //! Every expression is typed when the file is read, as for the other rule laws: a path through a
 //! field the declared type does not have, a quantifier over a variable that is not bound to the
 //! sequence, a comparison of values of two types or a rule that is not a boolean makes the file
@@ -37,7 +38,7 @@ const NON_SEPARATOR_WHITESPACE: &[char] = &[
 
 /// The words of a sequence law that are not names (conformance/TASK.md "Sequence", "Names")
 const SEQUENCE_RESERVED: &[&str] = &[
-    "any", "all", "after", "before", "except", "in", "implies", "present", "absent", "has",
+    "any", "all", "after", "before", "except", "next", "in", "implies", "present", "absent", "has",
     "empty", "hard", "soft", "first", "true", "false", "and", "or", "not",
 ];
 
@@ -111,6 +112,8 @@ pub enum Range {
     Before(String),
     /// `except <u>`: the elements of the sequence other than `u`
     Except(String),
+    /// `next <u>`: the one element right after `u` (none when `u` is the last)
+    Next(String),
     /// `in <path>`: the elements of a list field
     In(Path),
 }
@@ -416,6 +419,7 @@ impl Range {
             Self::After(u) => h.str("after").str(u),
             Self::Before(u) => h.str("before").str(u),
             Self::Except(u) => h.str("except").str(u),
+            Self::Next(u) => h.str("next").str(u),
             Self::In(p) => p.hash(h.str("in")),
         }
     }
@@ -481,7 +485,7 @@ impl<'a> Eval<'a> {
     /// The elements of a range, each with its position in the sequence (none for a list field)
     fn range(&self, r: &Range) -> Vec<(&'a Json, Option<usize>)> {
         match r {
-            Range::After(u) | Range::Before(u) | Range::Except(u) => {
+            Range::After(u) | Range::Before(u) | Range::Except(u) | Range::Next(u) => {
                 let Some((_, Some(at))) = self.lookup(u) else {
                     return Vec::new();
                 };
@@ -491,6 +495,7 @@ impl<'a> Eval<'a> {
                     .filter(|(i, _)| match r {
                         Range::After(_) => *i > at,
                         Range::Before(_) => *i < at,
+                        Range::Next(_) => *i == at + 1,
                         _ => *i != at,
                     })
                     .map(|(i, v)| (v, Some(i)))
@@ -579,9 +584,9 @@ pub fn bundled_sequence_law(name: &str) -> Option<&'static str> {
 
 /// The measured value of the pin of [`SEQUENCE_SEMANTICS_PINS`]
 ///
-/// The answers of a law that reaches every part of the meaning: ranges at both ends, an empty
-/// list field, a group with a soft and a hard rule, a `first` rule, an undecided request and an
-/// error of the request
+/// The answers of a law that reaches every part of the meaning: ranges at both ends, the one-element
+/// range `next` (told apart from `after`), an empty list field, a group with a soft and a hard rule,
+/// a `first` rule, an undecided request and an error of the request
 #[must_use]
 pub fn sequence_semantics_fingerprints() -> Vec<(&'static str, [u8; 32])> {
     let measured = digest_answers(
@@ -589,6 +594,7 @@ pub fn sequence_semantics_fingerprints() -> Vec<(&'static str, [u8; 32])> {
          over beats as b min 2\n\
          rule answered soft: has(b.tags, \"question\") implies any c after b: has(c.tags, \"answer\")\n\
          rule anywhere hard: has(b.tags, \"question\") implies any c except b: has(c.tags, \"answer\")\n\
+         rule at_once soft: has(b.tags, \"question\") implies any c next b: has(c.tags, \"answer\")\n\
          group question: answered anywhere\n\
          rule set_up hard: b.kind == \"payoff\" implies any c before b: c.kind == \"setup\"\n\
          rule one_pause soft first: present(b.pause) implies all c after b: absent(c.pause)\n\
@@ -605,6 +611,8 @@ pub fn sequence_semantics_fingerprints() -> Vec<(&'static str, [u8; 32])> {
             r#"{"beats": [{"kind": "setup", "tags": ["question"]}, {"kind": "beat", "tags": []}]}"#,
             // except leaves the element out: a question that is its own answer is not answered
             r#"{"beats": [{"kind": "setup", "tags": ["question", "answer"]}, {"kind": "beat", "tags": []}]}"#,
+            // next is the one element after: an answer two elements later satisfies after, not next
+            r#"{"beats": [{"kind": "setup", "tags": ["question"]}, {"kind": "beat", "tags": []}, {"kind": "payoff", "tags": ["answer"]}]}"#,
             // first: two pauses report at the first only; an empty tag list satisfies all
             r#"{"beats": [{"kind": "beat", "tags": [], "pause": 1}, {"kind": "beat", "tags": [], "pause": 1}, {"kind": "beat", "tags": [], "pause": 1}]}"#,
             // an empty text in a list field: all over the list fails
@@ -1361,7 +1369,9 @@ impl Parser<'_> {
     fn quantifier(&mut self, any: bool) -> Result<Typed, String> {
         let word = if any { "any" } else { "all" };
         let Some(Tok::Name(var)) = self.peek().cloned() else {
-            return Err(format!("`{word} <variable> after|before|except|in ...`"));
+            return Err(format!(
+                "`{word} <variable> after|before|except|next|in ...`"
+            ));
         };
         self.i += 1;
         if !is_name(&var) || SEQUENCE_RESERVED.contains(&var.as_str()) {
@@ -1371,11 +1381,11 @@ impl Parser<'_> {
             return Err(format!("`{var}` is already bound"));
         }
         let Some(Tok::Name(kw)) = self.peek().cloned() else {
-            return Err(format!("`{word} {var} after|before|except|in ...`"));
+            return Err(format!("`{word} {var} after|before|except|next|in ...`"));
         };
         self.i += 1;
         let (range, ty, in_sequence) = match kw.as_str() {
-            "after" | "before" | "except" => {
+            "after" | "before" | "except" | "next" => {
                 let Some(Tok::Name(u)) = self.peek().cloned() else {
                     return Err(format!("`{kw} <variable>`"));
                 };
@@ -1390,6 +1400,7 @@ impl Parser<'_> {
                 let range = match kw.as_str() {
                     "after" => Range::After(u),
                     "before" => Range::Before(u),
+                    "next" => Range::Next(u),
                     _ => Range::Except(u),
                 };
                 (range, ty, true)
@@ -1404,7 +1415,7 @@ impl Parser<'_> {
                 };
                 (Range::In(path), *elem, false)
             }
-            _ => return Err(format!("`{word} {var} after|before|except|in ...`")),
+            _ => return Err(format!("`{word} {var} after|before|except|next|in ...`")),
         };
         self.expect_op(":")?;
         self.deeper()?;

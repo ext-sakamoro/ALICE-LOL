@@ -2547,7 +2547,7 @@ def coverage(law, vecs):
 # it is the second reader of alice-lol/tests/data/sequence_law_cases.txt (the Rust one is
 # alice-lol/src/rule_law/sequence.rs), so a law reads in both or in neither.
 
-SEQUENCE_RESERVED = {"any", "all", "after", "before", "except", "in", "implies", "present", "absent",
+SEQUENCE_RESERVED = {"any", "all", "after", "before", "except", "next", "in", "implies", "present", "absent",
                      "has", "empty", "hard", "soft", "first", "true", "false", "and", "or", "not"}
 
 SEQ_TOKEN = re.compile(r"""
@@ -2878,7 +2878,7 @@ class _SeqParser:
         word = "any" if any_ else "all"
         t = self.peek()
         if t is None or t[0] != "name":
-            raise RuleError(f"`{word} <variable> after|before|except|in ...`")
+            raise RuleError(f"`{word} <variable> after|before|except|next|in ...`")
         self.i += 1
         var = t[1]
         if not NAME.match(var) or var in RESERVED or var in SEQUENCE_RESERVED:
@@ -2887,10 +2887,10 @@ class _SeqParser:
             raise RuleError(f"`{var}` is already bound")
         t = self.peek()
         if t is None or t[0] != "name":
-            raise RuleError(f"`{word} {var} after|before|except|in ...`")
+            raise RuleError(f"`{word} {var} after|before|except|next|in ...`")
         self.i += 1
         kw = t[1]
-        if kw in ("after", "before", "except"):
+        if kw in ("after", "before", "except", "next"):
             u = self.peek()
             if u is None or u[0] != "name":
                 raise RuleError(f"`{kw} <variable>`")
@@ -2909,7 +2909,7 @@ class _SeqParser:
                 raise RuleError(f"`in {_path_text(path)}`: not a list")
             rng, ty, in_seq = ("in",) + path, ty[1], False
         else:
-            raise RuleError(f"`{word} {var} after|before|except|in ...`")
+            raise RuleError(f"`{word} {var} after|before|except|next|in ...`")
         self.expect_op(":")
         self.deeper()
         self.scope.append((var, ty, in_seq))
@@ -3169,7 +3169,8 @@ class _SeqEval:
         if b is None or b[1] is None:
             return []
         at = b[1]
-        keep = {"after": lambda i: i > at, "before": lambda i: i < at, "except": lambda i: i != at}[rng[0]]
+        keep = {"after": lambda i: i > at, "before": lambda i: i < at, "except": lambda i: i != at,
+                "next": lambda i: i == at + 1}[rng[0]]
         return [(x, i) for i, x in enumerate(self.seq) if keep(i)]
 
     def quantify(self, var, rng, body, any_):
