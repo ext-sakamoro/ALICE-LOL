@@ -372,25 +372,63 @@ fn search_step(
 /// `action` then stepping — the same injection point validated against a
 /// real `PhysicsWorld` for the witness trajectory (`x = 100.00001` after
 /// 537 frames with `damping_rate: 0, substeps: 1`).
+/// Drives `world` with `actions`; stops at the first frame whose step the
+/// engine refuses and returns that frame's index with the refusal (the
+/// frames before it were stepped; whether the refused step wrote the world is
+/// the refusal's own `wrote_world`).
 #[cfg(feature = "physics")]
 fn drive_world(
     world: &mut alice_physics::PhysicsWorld,
     actions: &[Action],
     dir: f32,
     params: &Params,
-) {
+) -> Result<(), StepRefusal> {
     use alice_physics::Fix128;
     let dt_fix = Fix128::from_f32(params.dt);
     let delta_v = Fix128::from_f32(params.a_max_axis * params.dt * dir);
-    for action in actions {
+    for (frame, action) in actions.iter().enumerate() {
         let signed_delta = match action {
             Action::Accelerate => delta_v,
             Action::Decelerate => -delta_v,
             Action::Coast => Fix128::ZERO,
         };
         world.bodies[0].velocity.x = world.bodies[0].velocity.x + signed_delta;
-        world.step(dt_fix);
+        world
+            .step(dt_fix)
+            .map_err(|refusal| StepRefusal { frame, refusal })?;
     }
+    Ok(())
+}
+
+/// A step of the engine refused while a plan was driven: the frame (index
+/// into the plan's actions) and the engine's refusal.
+#[cfg(feature = "physics")]
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct StepRefusal {
+    /// Index of the refused frame in the plan's actions.
+    pub frame: usize,
+    /// The engine's refusal of that frame's step.
+    pub refusal: alice_physics::world_participant::StepError,
+}
+
+/// Why [`plan`] returned no plan.
+#[cfg(feature = "physics")]
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum PlanError {
+    /// The node budget ran out before an optimal plan was found; `world`
+    /// was not touched.
+    BudgetExhausted(BestSoFar),
+    /// An optimal lattice plan was found, but the engine refused a step
+    /// while `world` was driven with it: the frames before the refused one
+    /// were stepped.
+    StepRefused {
+        /// The lattice-optimal plan being driven.
+        plan: Optimal,
+        /// The refused frame and the engine's refusal.
+        step: StepRefusal,
+    },
 }
 
 /// Result of the lattice-only search shared by `plan` and `audit`.
@@ -482,10 +520,13 @@ fn lattice_search(
 ///
 /// # Errors
 ///
-/// Returns `Err(BestSoFar)` if the node budget is exhausted before an
+/// [`PlanError::BudgetExhausted`] if the node budget is exhausted before an
 /// optimal plan is found. `world` is left unmodified in that case — the
 /// trajectory is only executed once a fully optimal plan is in hand, so a
 /// caller retrying with a larger budget doesn't see a partially-driven body.
+/// [`PlanError::StepRefused`] if the engine refuses a step while `world` is
+/// driven with the plan (an overflow of the rigid step, for one): `world`
+/// holds the frames before the refused one.
 ///
 /// # Panics
 ///
@@ -496,16 +537,21 @@ pub fn plan(
     world: &mut alice_physics::PhysicsWorld,
     goal: &Goal,
     params: &Params,
-) -> Result<Optimal, BestSoFar> {
+) -> Result<Optimal, PlanError> {
     let (target, rest_required) = goal_parts(goal);
     let pos_x = world.bodies[0].position.x.to_f32();
     let vel_x = world.bodies[0].velocity.x.to_f32();
     match lattice_search(pos_x, vel_x, target, rest_required, params, u32::MAX) {
         LatticeSearch::Found(optimal, dir) => {
-            drive_world(world, &optimal.actions, dir, params);
-            Ok(optimal)
+            match drive_world(world, &optimal.actions, dir, params) {
+                Ok(()) => Ok(optimal),
+                Err(step) => Err(PlanError::StepRefused {
+                    plan: optimal,
+                    step,
+                }),
+            }
         }
-        LatticeSearch::BudgetExhausted(best) => Err(best),
+        LatticeSearch::BudgetExhausted(best) => Err(PlanError::BudgetExhausted(best)),
         LatticeSearch::TooDeep => unreachable!("plan passes max_bound = u32::MAX"),
     }
 }
@@ -590,10 +636,23 @@ pub enum UndecidedCause {
     OutOfSearchRange,
     /// The node budget ran out before an optimal lattice plan was found.
     BudgetExhausted(BestSoFar),
-    /// A lattice-optimal plan was found, but replaying it in the engine set
-    /// `alice-physics`' sticky `overflow_detected` flag; the final state
-    /// is not trusted, whatever it looks like.
+    /// A lattice-optimal plan was found, but replaying it in the engine
+    /// overflowed the rigid step (the engine refused the step with its
+    /// `RigidOverflow` fault, or set its sticky `overflow_detected` flag);
+    /// the final state is not trusted, whatever it looks like.
     Overflow(Optimal),
+    /// A lattice-optimal plan was found, but the engine refused a step of its
+    /// replay for another reason than an overflow; the replay stopped there.
+    /// The replay world holds only the body and the config, with no collider
+    /// and no participant, so none of the engine's refusals arises in it
+    /// today: the case is returned rather than dropped should one arise.
+    #[cfg(feature = "physics")]
+    StepRefused {
+        /// The lattice-optimal plan that was replayed.
+        plan: Optimal,
+        /// The refused frame and the engine's refusal.
+        step: StepRefusal,
+    },
     /// A lattice-optimal plan was found and replayed without overflow, but
     /// the engine's final state does not satisfy the goal exactly.
     ReplayMismatch {
@@ -801,7 +860,19 @@ pub fn audit(
 
     let mut world = alice_physics::PhysicsWorld::new(config);
     world.add_body(*body);
-    drive_world(&mut world, &optimal.actions, dir, params);
+    if let Err(step) = drive_world(&mut world, &optimal.actions, dir, params) {
+        use alice_physics::world_participant::{StepError, WorldFault};
+        return match step.refusal {
+            StepError::FaultRaised(WorldFault::RigidOverflow)
+            | StepError::Faulted(WorldFault::RigidOverflow) => {
+                Audit::Undecided(UndecidedCause::Overflow(optimal))
+            }
+            _ => Audit::Undecided(UndecidedCause::StepRefused {
+                plan: optimal,
+                step,
+            }),
+        };
+    }
     if world.overflow_detected() {
         return Audit::Undecided(UndecidedCause::Overflow(optimal));
     }

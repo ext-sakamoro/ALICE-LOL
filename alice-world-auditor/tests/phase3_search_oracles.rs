@@ -194,12 +194,14 @@ fn c_plan_does_not_fall_for_naive_kinetic_energy_dominance() {
     let result = alice_world_auditor::plan(&mut world, &goal, &params);
     let frames = match result {
         Ok(optimal) => optimal.frames,
-        Err(best) => panic!(
+        Err(alice_world_auditor::PlanError::BudgetExhausted(best)) => panic!(
             "budget exhausted before finding the optimal plan (best so far: {} frames) — \
              a dominance rule that prunes the high-velocity optimal branch would show up \
              exactly like this",
             best.frames
         ),
+        // a step the engine refused while driving the plan (or a later kind)
+        Err(other) => panic!("plan returned no plan: {other:?}"),
     };
     assert_eq!(
         frames, optimal_frames,
