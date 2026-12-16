@@ -107,6 +107,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **Behavior change:** `kind sequence` の `x-input` の型の text は空白とタブだけを区切りとし、他の空白文字 (no-break space / ideographic space など) を含む型は両方の読み手が同じ理由で拒否する (以前は型の前後と field の前の他の空白文字が読み飛ばされ、Rust と Python の読み手がそこで食い違い得た) 監査の Law の `x-input` は従来どおり conformance の参照実装に従う
+- 依存: Cargo.lock の alice-physics と alice-physics-core を 6.0.0 から 7.0.0 (581fc7f3) に進める
 - 依存: alice-physics の要求を `6` から `>=6, <8` に広げ、6 と 7 の両方を受ける Cargo.lock は 6.0.0 のまま動かさない
 - 依存: Cargo.lock の alice-physics と alice-physics-core を 6.0.0 (ALICE-Physics main b909a796) に進める (他の行は動かさない)
 - 依存: alice-physics の要求を `"6"` にする (`alice-lol` と `alice-world-auditor`、6.0 で入った `StepError` と step の `Result` を使うので 4 と 5 では build できない)
