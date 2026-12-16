@@ -204,6 +204,8 @@ pub struct SequenceLaw {
     inputs: Vec<(String, InputType)>,
     sequence: String,
     element: String,
+    /// The record type of the sequence's element (the `over` input's `list of record(...)`)
+    element_type: InputType,
     min: u64,
     rules: Vec<Rule>,
     groups: Vec<Group>,
@@ -255,16 +257,8 @@ impl SequenceLaw {
 
     /// The type of the sequence's element (the record type of the `over` input)
     #[must_use]
-    pub fn element_type(&self) -> &InputType {
-        let (_, ty) = self
-            .inputs
-            .iter()
-            .find(|(n, _)| *n == self.sequence)
-            .expect("the over input is declared (checked when the file is read)");
-        match ty {
-            InputType::List(elem) => elem,
-            _ => unreachable!("the over input is a list (checked when the file is read)"),
-        }
+    pub const fn element_type(&self) -> &InputType {
+        &self.element_type
     }
 }
 
@@ -308,7 +302,7 @@ struct Bound {
 fn read_sequence(ls: &[(usize, &str)]) -> Result<SequenceLaw, RuleLawError> {
     let mut names: Vec<String> = Vec::new();
     let mut inputs: Vec<(String, InputType)> = Vec::new();
-    let mut over: Option<(usize, String, String, u64)> = None;
+    let mut over: Option<(usize, String, String, u64, InputType)> = None;
     let mut rule_lines: Vec<(usize, String, Strength, bool, String)> = Vec::new();
     let mut groups: Vec<Group> = Vec::new();
     let mut example: Option<(usize, Json)> = None;
@@ -380,11 +374,12 @@ fn read_sequence(ls: &[(usize, &str)]) -> Result<SequenceLaw, RuleLawError> {
                         format!("`{input}` is not an `x-input` declared on an earlier line"),
                     ));
                 };
-                if !matches!(ty, InputType::List(e) if matches!(**e, InputType::Record(_))) {
-                    return Err(err(n, format!("`{input}` is not a `list of record(...)`")));
-                }
+                let elem = match ty {
+                    InputType::List(e) if matches!(**e, InputType::Record(_)) => (**e).clone(),
+                    _ => return Err(err(n, format!("`{input}` is not a `list of record(...)`"))),
+                };
                 declare(&mut names, n, var, "variable")?;
-                over = Some((n, input.to_owned(), var.to_owned(), min));
+                over = Some((n, input.to_owned(), var.to_owned(), min, elem));
             }
             "rule" => {
                 let Some(colon) = l.find(':') else {
@@ -478,7 +473,7 @@ fn read_sequence(ls: &[(usize, &str)]) -> Result<SequenceLaw, RuleLawError> {
         }
     }
 
-    let Some((_, sequence, element, min)) = over else {
+    let Some((_, sequence, element, min, elem_ty)) = over else {
         return Err(err(
             0,
             "a sequence law has one `over <input> as <variable>` line",
@@ -508,10 +503,6 @@ fn read_sequence(ls: &[(usize, &str)]) -> Result<SequenceLaw, RuleLawError> {
     }
 
     // the scope of a rule: the inputs (by name) and the element
-    let elem_ty = match inputs.iter().find(|(x, _)| *x == sequence) {
-        Some((_, InputType::List(e))) => (**e).clone(),
-        _ => unreachable!("checked at the over line"),
-    };
     let mut scope: Vec<Bound> = inputs
         .iter()
         .map(|(name, ty)| Bound {
@@ -522,7 +513,7 @@ fn read_sequence(ls: &[(usize, &str)]) -> Result<SequenceLaw, RuleLawError> {
         .collect();
     scope.push(Bound {
         name: element.clone(),
-        ty: elem_ty,
+        ty: elem_ty.clone(),
         in_sequence: true,
     });
 
@@ -561,6 +552,7 @@ fn read_sequence(ls: &[(usize, &str)]) -> Result<SequenceLaw, RuleLawError> {
         inputs,
         sequence,
         element,
+        element_type: elem_ty,
         min,
         rules,
         groups,
