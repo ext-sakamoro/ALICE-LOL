@@ -296,3 +296,80 @@ fn every_bundled_sequence_law_reads_and_is_the_file_under_laws() {
         "laws/scene has {files} law files, {n} are bundled"
     );
 }
+
+/// `(case, bundled law name, request JSON, expected answer line)` of `tests/data/scene_law_answers.txt`
+fn scene_answer_cases() -> Vec<(String, String, String, String)> {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/scene_law_answers.txt");
+    let text = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+    let mut law: Option<String> = None;
+    let mut out = Vec::new();
+    for line in text.lines() {
+        if let Some(name) = line.strip_prefix("=== bundled ") {
+            law = Some(name.trim().to_owned());
+        } else if let Some(rest) = line.strip_prefix("--- ") {
+            let parts: Vec<&str> = rest.splitn(3, '|').map(str::trim).collect();
+            let [name, request, expected] = parts.as_slice() else {
+                panic!("answer line `{line}`");
+            };
+            let law = law
+                .clone()
+                .expect("a `=== bundled <name>` line before the first request");
+            out.push((
+                format!("{law}: {name}"),
+                law,
+                (*request).to_owned(),
+                (*expected).to_owned(),
+            ));
+        }
+    }
+    out
+}
+
+#[test]
+fn every_bundled_scene_law_gives_the_hand_written_answers() {
+    use alice_lol::law_input::parse_json;
+    use alice_lol::rule_law::{bundled_sequence_law, rule_law_from_file, wire_line, RuleLaw};
+    let cases = scene_answer_cases();
+    let mut wrong = Vec::new();
+    let mut compared = 0usize;
+    let mut findings = 0usize;
+    let mut quiet = 0usize;
+    for (name, law_name, request, expected) in &cases {
+        let text = bundled_sequence_law(law_name).unwrap_or_else(|| panic!("{name}: not bundled"));
+        let law = match rule_law_from_file(text) {
+            Ok(RuleLaw::Sequence(s)) => s,
+            other => panic!("{name}: {other:?}"),
+        };
+        let req = parse_json(request).unwrap_or_else(|e| panic!("{name}: request JSON: {e}"));
+        let got = wire_line(&law.respond(&req));
+        compared += 1;
+        if expected.contains("\"violations\": []") {
+            quiet += 1;
+        } else if expected.contains("\"violations\": [\"") {
+            findings += 1;
+        }
+        if got != *expected {
+            wrong.push(format!("{name}:\n  expected {expected}\n  got      {got}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    println!("scene law answers: {compared} compared ({quiet} without a finding, {findings} with)");
+    assert!(compared >= 6, "only {compared} scene answers compared");
+    // every bundled law has a no-finding and a finding case
+    for law in ["ellipsis_recovery", "show_tell_split", "tension_absence"] {
+        let of_law: Vec<&(String, String, String, String)> =
+            cases.iter().filter(|(_, l, _, _)| l == law).collect();
+        assert!(
+            of_law
+                .iter()
+                .any(|(_, _, _, e)| e.contains("\"violations\": []")),
+            "{law}: no case without a finding"
+        );
+        assert!(
+            of_law
+                .iter()
+                .any(|(_, _, _, e)| e.contains("\"violations\": [\"")),
+            "{law}: no case with a finding"
+        );
+    }
+}

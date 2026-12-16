@@ -1220,7 +1220,35 @@ def sequence_answers():
     return out
 
 
+SCENE_ANSWERS = CASES.with_name("scene_law_answers.txt")
+SCENE_LAWS = CASES.parent.parent.parent.parent / "laws" / "scene"
+
+
+def scene_answers():
+    """(name, law name, request JSON text, expected answer line) of the bundled scene laws' answer table"""
+    law, out = None, []
+    for line in SCENE_ANSWERS.read_text(encoding="utf-8").split("\n"):
+        if line.startswith("=== bundled "):
+            law = line[len("=== bundled "):].strip()
+        elif line.startswith("--- "):
+            name, request, expected = [x.strip() for x in line[4:].split("|", 2)]
+            out.append((f"{law}: {name}", law, request, expected))
+    return out
+
+
 class Sequence(unittest.TestCase):
+    def test_every_bundled_scene_law_gives_the_hand_written_answers(self):
+        compared = 0
+        for name, law_name, request, expected in scene_answers():
+            law = R.read_sequence_law((SCENE_LAWS / f"{law_name}.law").read_text(encoding="utf-8"))
+            kind, val = R.respond(law, json.loads(request))
+            got = ('{"outputs": ' + R._wire_json(val) + "}" if kind == "outputs"
+                   else '{"rejected": ""}' if kind == "rejected" else '{"error": ""}')
+            self.assertEqual(got, expected, name)
+            compared += 1
+        print(f"scene law answers: {compared} compared", file=sys.stderr)
+        self.assertGreaterEqual(compared, 6)
+
     def test_every_answer_of_the_table_is_the_one_written_by_hand(self):
         compared = 0
         for name, law_text, request, expected in sequence_answers():

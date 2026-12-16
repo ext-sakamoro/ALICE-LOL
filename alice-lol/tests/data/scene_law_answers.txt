@@ -1,0 +1,55 @@
+# Answers of the bundled scene laws (laws/scene/*.law, conformance/TASK.md "Sequence"), written by hand
+# from the sentences the laws state, not computed from the laws. Both readers evaluate every case
+# (alice-lol/tests/sequence_law_oracle.rs reads the law through `bundled_sequence_law`, scripts/test_law_rules.py
+# reads the file under laws/scene/) and compare the answer line byte for byte.
+#
+# `=== bundled <name>` names the law; `--- <name> | <request JSON> | <expected answer line>` is one request.
+# Each law has at least one request that must read as no finding and one that must read as a finding.
+
+=== bundled ellipsis_recovery
+# no finding: two panels without a stage, a shown edge or a continuity cue (every rule is vacuous)
+--- no beats, no finding | {"panels": [{"beats": [], "staging": {}, "continuity": []}, {"beats": [], "staging": {}, "continuity": []}]} | {"outputs": {"compared": 2, "violations": [], "undecided": null}}
+# E2 forward: the step-in's distance is shown after it (recovered from the later panel)
+--- step-in with the distance shown after | {"panels": [{"beats": ["StepIn"], "staging": {}, "continuity": []}, {"beats": [], "staging": {"pair_distance": 0.3}, "continuity": []}]} | {"outputs": {"compared": 2, "violations": [], "undecided": null}}
+# E2 / E7 backward: the distance is shown only before the step-in, the reader turns back (soft)
+--- step-in with the distance shown only before | {"panels": [{"beats": [], "staging": {"pair_distance": 0.3}, "continuity": []}, {"beats": ["StepIn"], "staging": {}, "continuity": []}]} | {"outputs": {"compared": 2, "violations": ["1 causality soft"], "undecided": null}}
+# E3 / E7 lost: a contact with no reaction anywhere (hard)
+--- contact without any reaction | {"panels": [{"beats": ["Contact"], "staging": {}, "continuity": []}, {"beats": [], "staging": {}, "continuity": []}]} | {"outputs": {"compared": 2, "violations": ["0 causality hard"], "undecided": null}}
+# E1 forward and E4 backward in one scene: the stance is followed by a step-in; the last reaction has only the earlier stance
+--- stance, step-in, distance, contact, reaction | {"panels": [{"beats": ["Stance"], "staging": {}, "continuity": []}, {"beats": ["StepIn"], "staging": {}, "continuity": []}, {"beats": [], "staging": {"pair_distance": 0.4}, "continuity": []}, {"beats": ["Contact"], "staging": {}, "continuity": []}, {"beats": ["Reaction"], "staging": {}, "continuity": []}]} | {"outputs": {"compared": 5, "violations": ["4 causality soft"], "undecided": null}}
+# E6: the remaining distance to the edge is supplied by its presence in another panel, not by an equal value (two panels, different values: the second has it only before)
+--- edge shown twice with different values | {"panels": [{"beats": [], "staging": {"edge_margin": 1.0}, "continuity": []}, {"beats": [], "staging": {"edge_margin": 2.0}, "continuity": []}]} | {"outputs": {"compared": 2, "violations": ["1 tension soft"], "undecided": null}}
+# E6 lost: the only panel showing the edge
+--- edge shown once | {"panels": [{"beats": [], "staging": {"edge_margin": 1.0}, "continuity": []}, {"beats": [], "staging": {}, "continuity": []}]} | {"outputs": {"compared": 2, "violations": ["0 tension hard"], "undecided": null}}
+# E5: the first panel showing an injury that stays is its only origin (hard); the later one is not
+--- injury first seen then kept | {"panels": [{"beats": [], "staging": {}, "continuity": [{"character_id": "a", "injuries": ["cut"], "held_items": []}]}, {"beats": [], "staging": {}, "continuity": [{"character_id": "a", "injuries": ["cut"], "held_items": []}]}]} | {"outputs": {"compared": 2, "violations": ["0 continuity hard"], "undecided": null}}
+# E5: an injury that appears only once has no later panel to lose it from
+--- injury seen once | {"panels": [{"beats": [], "staging": {}, "continuity": [{"character_id": "a", "injuries": ["cut"], "held_items": []}]}, {"beats": [], "staging": {}, "continuity": []}]} | {"outputs": {"compared": 2, "violations": [], "undecided": null}}
+# a scene of one panel is not judged (the hand-written law refuses a single panel)
+--- one panel is undecided | {"panels": [{"beats": ["Contact"], "staging": {}, "continuity": []}]} | {"outputs": {"compared": 0, "violations": null, "undecided": "`panels` has fewer than 2 elements"}}
+
+=== bundled show_tell_split
+# S1 holds: the disagreeing panel has a supplier elsewhere (a fact the reader alone knows)
+--- disagreement with a reader-only fact elsewhere | {"panels": [{"disclosures": [], "show_tell": {"shown": ["smiles"], "told": ["is fine"], "contradicts": true}}, {"disclosures": [{"known_to": []}], "show_tell": {"shown": [], "told": [], "contradicts": false}}]} | {"outputs": {"compared": 2, "violations": [], "undecided": null}}
+# S1 holds with the supplier only before the disagreement (anywhere in the scene, not only after)
+--- supplier before the disagreement | {"panels": [{"disclosures": [{"known_to": []}], "show_tell": {"shown": [], "told": [], "contradicts": false}}, {"disclosures": [], "show_tell": {"shown": ["smiles"], "told": ["is fine"], "contradicts": true}}]} | {"outputs": {"compared": 2, "violations": [], "undecided": null}}
+# S1 fails: no supplier (the other panel shows and tells)
+--- disagreement without a supplier | {"panels": [{"disclosures": [], "show_tell": {"shown": ["smiles"], "told": ["is fine"], "contradicts": true}}, {"disclosures": [], "show_tell": {"shown": ["walks"], "told": ["leaves"], "contradicts": false}}]} | {"outputs": {"compared": 2, "violations": ["0 truth_supplied soft"], "undecided": null}}
+# S1: the disagreeing panel cannot be its own supplier
+--- the only supplier is the panel itself | {"panels": [{"disclosures": [{"known_to": []}], "show_tell": {"shown": ["smiles"], "told": ["is fine"], "contradicts": true}}, {"disclosures": [], "show_tell": {"shown": ["walks"], "told": ["leaves"], "contradicts": false}}]} | {"outputs": {"compared": 2, "violations": ["0 truth_supplied soft"], "undecided": null}}
+# S1: a picture-only panel that itself disagrees is not a supplier; both disagreeing panels are findings
+--- a wordless panel that disagrees supplies nothing | {"panels": [{"disclosures": [], "show_tell": {"shown": ["smiles"], "told": ["is fine"], "contradicts": true}}, {"disclosures": [], "show_tell": {"shown": ["trembles"], "told": [], "contradicts": true}}]} | {"outputs": {"compared": 2, "violations": ["0 truth_supplied soft", "1 truth_supplied soft"], "undecided": null}}
+# S1: a wordless picture that does not disagree is a supplier
+--- a wordless panel supplies the truth | {"panels": [{"disclosures": [], "show_tell": {"shown": ["smiles"], "told": ["is fine"], "contradicts": true}}, {"disclosures": [], "show_tell": {"shown": ["trembles"], "told": [], "contradicts": false}}]} | {"outputs": {"compared": 2, "violations": [], "undecided": null}}
+# a fact some character knows is not a reader-only fact
+--- a fact a character knows supplies nothing | {"panels": [{"disclosures": [], "show_tell": {"shown": ["smiles"], "told": ["is fine"], "contradicts": true}}, {"disclosures": [{"known_to": ["b"]}], "show_tell": {"shown": ["walks"], "told": ["leaves"], "contradicts": false}}]} | {"outputs": {"compared": 2, "violations": ["0 truth_supplied soft"], "undecided": null}}
+
+=== bundled tension_absence
+# T1 holds: a contact and some panel shows the distance to the edge
+--- contact with the edge shown elsewhere | {"panels": [{"beats": ["Contact"], "staging": {}}, {"beats": [], "staging": {"edge_margin": 0.2}}]} | {"outputs": {"compared": 2, "violations": [], "undecided": null}}
+# T1 holds when the contact panel itself shows the edge
+--- contact panel shows the edge itself | {"panels": [{"beats": ["Contact"], "staging": {"edge_margin": 0.2}}, {"beats": [], "staging": {}}]} | {"outputs": {"compared": 2, "violations": [], "undecided": null}}
+# T1 fails once, at the first contact, when two contacts have no edge anywhere
+--- two contacts, no edge shown: one finding at the first | {"panels": [{"beats": [], "staging": {}}, {"beats": ["Contact"], "staging": {}}, {"beats": ["Contact"], "staging": {}}]} | {"outputs": {"compared": 3, "violations": ["1 tension_supplied soft"], "undecided": null}}
+# no contact: nothing to judge, no finding even without an edge
+--- no contact, no finding | {"panels": [{"beats": ["Stance"], "staging": {}}, {"beats": ["Reaction"], "staging": {}}]} | {"outputs": {"compared": 2, "violations": [], "undecided": null}}
