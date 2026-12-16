@@ -568,6 +568,10 @@ pub const BUNDLED_SEQUENCE_LAWS: &[(&str, &str)] = &[
         include_str!("../../../laws/scene/show_tell_split.law"),
     ),
     (
+        "page_turn",
+        include_str!("../../../laws/scene/page_turn.law"),
+    ),
+    (
         "tension_absence",
         include_str!("../../../laws/scene/tension_absence.law"),
     ),

@@ -1,0 +1,13 @@
+law page_turn
+kind sequence
+claim a page that ends by holding a result (a contact without its reaction, a step before the contact, a stance before the step, a fact the reader alone knows, a shown distance with no action) is paid off by the very next panel, else the hold was spent for nothing; it is reported once per page break
+source the holds and their payoffs over the page breaks of a scene in reading order
+x-input panels list of record(beats: list of text, disclosures: list of record(known_to: list of text), staging: record(edge_margin: optional number), show_tell: record(shown: list of text, told: list of text), page_break_after: boolean)
+over panels as p
+rule contact_paid soft: p.page_break_after and has(p.beats, "Contact") and not has(p.beats, "Reaction") implies any q next p: has(q.beats, "Reaction")
+rule step_paid soft: p.page_break_after and has(p.beats, "StepIn") and not has(p.beats, "Contact") and not has(p.beats, "Reaction") implies any q next p: has(q.beats, "Contact") or has(q.beats, "Reaction")
+rule stance_paid soft: p.page_break_after and has(p.beats, "Stance") and not has(p.beats, "StepIn") and not has(p.beats, "Contact") and not has(p.beats, "Reaction") implies any q next p: not empty(q.beats)
+rule fact_paid soft: p.page_break_after and (any d in p.disclosures: empty(d.known_to)) implies any q next p: not empty(q.show_tell.shown)
+rule edge_paid soft: p.page_break_after and present(p.staging.edge_margin) and empty(p.beats) implies any q next p: not empty(q.show_tell.shown)
+group page_turn: contact_paid step_paid stance_paid fact_paid edge_paid
+example {"panels": [{"beats": ["Contact"], "disclosures": [], "staging": {}, "show_tell": {"shown": ["shown"], "told": []}, "page_break_after": true}, {"beats": ["Reaction"], "disclosures": [], "staging": {}, "show_tell": {"shown": ["shown"], "told": []}, "page_break_after": false}]}
