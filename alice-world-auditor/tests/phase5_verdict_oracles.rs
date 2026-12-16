@@ -538,7 +538,8 @@ fn plan_returns_the_refused_frame_when_the_world_refuses_a_step() {
     assert!(!p.actions.is_empty());
     assert_eq!(step.frame, 0);
     // the reach is the radius plus the step's speculative margin (the first
-    // frame's impulse gives the body a speed), so at least 0.5
+    // frame's impulse gives the body a speed), so at least 0.5; the clearance
+    // is the field's own 0.25, reported as is (the same bits)
     assert!(
         matches!(
             step.refusal,
@@ -546,7 +547,7 @@ fn plan_returns_the_refused_frame_when_the_world_refuses_a_step() {
                 body: 0,
                 collider: 0,
                 refusal: WalledFieldRefusal::ReachOverClearance { reach, clearance },
-            } if reach >= 0.5 && clearance == 0.25
+            } if reach >= 0.5 && clearance.to_bits() == 0.25_f32.to_bits()
         ),
         "{:?}",
         step.refusal

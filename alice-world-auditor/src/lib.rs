@@ -424,10 +424,11 @@ pub enum PlanError {
     /// while `world` was driven with it: the frames before the refused one
     /// were stepped.
     StepRefused {
-        /// The lattice-optimal plan being driven.
-        plan: Optimal,
-        /// The refused frame and the engine's refusal.
-        step: StepRefusal,
+        /// The lattice-optimal plan being driven (boxed: the error stays
+        /// small beside the `Ok` plan).
+        plan: Box<Optimal>,
+        /// The refused frame and the engine's refusal (boxed, as `plan`).
+        step: Box<StepRefusal>,
     },
 }
 
@@ -546,8 +547,8 @@ pub fn plan(
             match drive_world(world, &optimal.actions, dir, params) {
                 Ok(()) => Ok(optimal),
                 Err(step) => Err(PlanError::StepRefused {
-                    plan: optimal,
-                    step,
+                    plan: Box::new(optimal),
+                    step: Box::new(step),
                 }),
             }
         }
