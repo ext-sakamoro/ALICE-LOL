@@ -6,7 +6,7 @@ x-input panels list of record(beats: list of text, disclosures: list of record(k
 over panels as p
 rule contact_paid soft: p.page_break_after and has(p.beats, "Contact") and not has(p.beats, "Reaction") implies any q next p: has(q.beats, "Reaction")
 rule step_paid soft: p.page_break_after and has(p.beats, "StepIn") and not has(p.beats, "Contact") and not has(p.beats, "Reaction") implies any q next p: has(q.beats, "Contact") or has(q.beats, "Reaction")
-rule stance_paid soft: p.page_break_after and has(p.beats, "Stance") and not has(p.beats, "StepIn") and not has(p.beats, "Contact") and not has(p.beats, "Reaction") implies any q next p: not empty(q.beats)
+rule stance_paid soft: p.page_break_after and has(p.beats, "Stance") and not has(p.beats, "StepIn") and not has(p.beats, "Contact") and not has(p.beats, "Reaction") implies any q next p: has(q.beats, "StepIn") or has(q.beats, "Contact") or has(q.beats, "Reaction")
 rule fact_paid soft: p.page_break_after and (any d in p.disclosures: empty(d.known_to)) implies any q next p: not empty(q.show_tell.shown)
 rule edge_paid soft: p.page_break_after and present(p.staging.edge_margin) and empty(p.beats) implies any q next p: not empty(q.show_tell.shown)
 group page_turn: contact_paid step_paid stance_paid fact_paid edge_paid
