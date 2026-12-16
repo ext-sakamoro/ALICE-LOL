@@ -656,6 +656,15 @@ enum ETy {
 }
 
 impl ETy {
+    /// The type of a value of an `x-input` type: a `boolean` field is a boolean expression
+    fn of(ty: InputType) -> Self {
+        if ty == InputType::Boolean {
+            Self::Bool
+        } else {
+            Self::Of(ty)
+        }
+    }
+
     fn name(&self) -> String {
         match self {
             Self::Bool => "a boolean".to_owned(),
@@ -839,7 +848,7 @@ impl Parser<'_> {
                         path.text()
                     ));
                 }
-                Ok((SeqExpr::Path(path), ETy::Of(ty)))
+                Ok((SeqExpr::Path(path), ETy::of(ty)))
             }
             Tok::Op(o) => Err(format!("unexpected `{o}`")),
         }
@@ -946,7 +955,7 @@ impl Parser<'_> {
                 let InputType::List(elem) = &ty else {
                     return Err(format!("`has({}, ...)`: not a list", path.text()));
                 };
-                let elem = ETy::Of((**elem).clone());
+                let elem = ETy::of((**elem).clone());
                 if !comparable(&elem) {
                     return Err(format!(
                         "`has({}, ...)`: a list of {} is not searched",

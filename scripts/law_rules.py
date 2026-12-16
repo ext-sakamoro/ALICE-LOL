@@ -2562,7 +2562,7 @@ def _seq_type(text: str):
 
 def _seq_type_prefix(s: str):
     s = s.lstrip()
-    for word in ("number", "integer", "text"):
+    for word in ("number", "integer", "text", "boolean"):
         if s.startswith(word) and not re.match(r"[A-Za-z0-9_]", s[len(word):len(word) + 1] or " "):
             return (word,), s[len(word):]
     if s.startswith("list of "):
@@ -2604,6 +2604,8 @@ def _seq_fits(v, t) -> bool:
         return t[0] == "number" or float(v).is_integer()
     if t[0] == "text":
         return isinstance(v, str)
+    if t[0] == "boolean":
+        return isinstance(v, bool)
     if t[0] == "list":
         return isinstance(v, list) and all(_seq_fits(x, t[1]) for x in v)
     return isinstance(v, dict) and all(
@@ -2611,7 +2613,7 @@ def _seq_fits(v, t) -> bool:
 
 
 def _seq_type_name(t) -> str:
-    if t[0] in ("number", "integer", "text"):
+    if t[0] in ("number", "integer", "text", "boolean"):
         return t[0]
     if t[0] == "list":
         return "list of " + _seq_type_name(t[1])
@@ -2624,6 +2626,11 @@ def _ety_name(ty) -> str:
 
 def _seq_comparable(ty) -> bool:
     return ty == "bool" or ty in (("text",), ("integer",))
+
+
+def _ety_of(ty):
+    """The type of a value of an `x-input` type: a `boolean` field is a boolean expression"""
+    return "bool" if ty == ("boolean",) else ty
 
 
 class _SeqParser:
@@ -2745,7 +2752,7 @@ class _SeqParser:
             ty, optional = self.path_type(path)
             if optional:
                 raise RuleError(f"`{_path_text(path)}` reads an optional field: only `present` / `absent` read one")
-            return (("path",) + path, ty)
+            return (("path",) + path, _ety_of(ty))
         raise RuleError(f"unexpected `{v}`")
 
     def path_after(self, root):
@@ -2809,7 +2816,7 @@ class _SeqParser:
                 raise RuleError(f"`has({_path_text(path)}, ...)` reads an optional field")
             if ty[0] != "list":
                 raise RuleError(f"`has({_path_text(path)}, ...)`: not a list")
-            elem = ty[1]
+            elem = _ety_of(ty[1])
             if not _seq_comparable(elem):
                 raise RuleError(f"`has({_path_text(path)}, ...)`: a list of {_ety_name(elem)} is not searched")
             self.expect_op(",")

@@ -1228,6 +1228,13 @@ class Sequence(unittest.TestCase):
         self.assertEqual(s["rules"][1][1:], ("hard", False, ("implies", has("p", "contact"),
                                                              ("any", "q", ("except", "p"), has("q", "reaction")))))
 
+    def test_boolean_absent_null_false_differ(self):
+        t = R._seq_type("record(flag: optional boolean, on: boolean)")
+        self.assertTrue(R._seq_fits({"on": True}, t))
+        self.assertTrue(R._seq_fits({"on": False, "flag": False, "other": 1}, t))
+        for bad in [{"on": True, "flag": None}, {"on": 0}, {"on": 1}, {"on": "true"}, {"flag": True}]:
+            self.assertFalse(R._seq_fits(bad, t), bad)
+
     def test_the_limits_hold_exactly(self):
         def law(expr):
             return ("kind sequence\nx-input panels list of record(beats: list of text)\nover panels as p\n"

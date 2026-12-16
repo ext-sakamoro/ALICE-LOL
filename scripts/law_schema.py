@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The type of an `x-input` line, and whether a JSON value matches it.
 
-    type   := "number" | "integer" | "text" | "list of " type | "record(" field ("," field)* ")"
+    type   := "number" | "integer" | "text" | "boolean" | "list of " type | "record(" field ("," field)* ")"
     field  := name ":" ["optional "] type
 
 `optional` lets the field be absent; a field that is present must match its type
@@ -31,7 +31,7 @@ def parse(text: str):
 
 def _type(s: str):
     s = s.lstrip()
-    for word in ("number", "integer", "text"):
+    for word in ("number", "integer", "text", "boolean"):
         if s.startswith(word) and not s[len(word):len(word) + 1].isalnum():
             return (word,), s[len(word):]
     if s.startswith("list of "):
@@ -71,6 +71,8 @@ def matches(value, t) -> bool:
         return kind == "number" or float(value).is_integer()
     if kind == "text":
         return isinstance(value, str)
+    if kind == "boolean":
+        return isinstance(value, bool)
     if kind == "list":
         return isinstance(value, list) and all(matches(v, t[1]) for v in value)
     if kind == "record":

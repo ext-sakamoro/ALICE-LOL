@@ -22,6 +22,15 @@ class Parse(unittest.TestCase):
         self.assertEqual(ls.parse(BUILDS), ("list", ("record", (
             ("features", False, ("list", ("text",))), ("id", True, ("text",))))))
 
+    def test_boolean(self):
+        t = ls.parse("record(flag: optional boolean, on: boolean)")
+        self.assertEqual(t, ("record", (("flag", True, ("boolean",)), ("on", False, ("boolean",)))))
+        self.assertTrue(ls.matches({"on": True}, t))  # absent optional
+        self.assertTrue(ls.matches({"on": False, "flag": False}, t))
+        for bad in [{"on": True, "flag": None}, {"on": 0}, {"on": 1}, {"on": "true"}, {"flag": True}]:
+            self.assertFalse(ls.matches(bad, t), bad)
+        self.assertEqual(ls.parse("list of boolean"), ("list", ("boolean",)))
+
     def test_rejects(self):
         for bad in ["", "texts", "list text", "record(a text)", "record(a: text", "record(a: text, a: text)",
                     "record()", "text text", "list of", "record(: text)"]:

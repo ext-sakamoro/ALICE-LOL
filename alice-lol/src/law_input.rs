@@ -4,11 +4,12 @@
 //! 実装する側 (どの言語でも) はこの規則に揃える
 //!
 //! ```text
-//! type  := number | integer | text | list of <type> | record(<field>, <field>, ...)
+//! type  := number | integer | text | boolean | list of <type> | record(<field>, <field>, ...)
 //! field := <name>: <type>  |  <name>: optional <type>
 //! ```
 //!
 //! - `number` は解析後に有限な数、`integer` はその内で整数値のもの (`3` と `3.0`)
+//! - `boolean` は JSON の `true` / `false` (`null`、`0` / `1`、`"true"` は合わない)
 //! - `optional` の field は欠けてよい 有る field は型に合わなければならない (`null` は欠けていない)
 //! - ⚠️ **型に合わない値は入力全体が合わない** list の要素 1 つ、record の field 1 つで足りる
 //!   監査ではその入力は測られていない、量の法則では拒否 ([`read`])
@@ -326,6 +327,8 @@ pub enum InputType {
     Integer,
     /// 文字列
     Text,
+    /// JSON の `true` / `false`
+    Boolean,
     /// 要素がすべてその型の配列
     List(Box<Self>),
     /// field の組 (欠けてよい field は `optional`)
@@ -376,6 +379,7 @@ impl InputType {
             ("number", Self::Number),
             ("integer", Self::Integer),
             ("text", Self::Text),
+            ("boolean", Self::Boolean),
         ] {
             if let Some(rest) = s.strip_prefix(word) {
                 if !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_') {
@@ -435,6 +439,7 @@ impl InputType {
             Self::Number => "number".to_owned(),
             Self::Integer => "integer".to_owned(),
             Self::Text => "text".to_owned(),
+            Self::Boolean => "boolean".to_owned(),
             Self::List(t) => format!("list of {}", t.canonical()),
             Self::Record(fs) => {
                 let parts: Vec<String> = fs
@@ -460,6 +465,7 @@ impl InputType {
             (Self::Number, Json::Number(x)) => x.is_finite(),
             (Self::Integer, Json::Number(x)) => x.is_finite() && x.fract() == 0.0,
             (Self::Text, Json::Text(_)) => true,
+            (Self::Boolean, Json::Bool(_)) => true,
             (Self::List(t), Json::Array(xs)) => xs.iter().all(|x| t.matches(x)),
             (Self::Record(fs), Json::Object(_)) => fs
                 .iter()
@@ -1759,6 +1765,31 @@ mod tests {
         let b = ty(BUILDS);
         assert!(b.matches(&js(r#"[{"features":["a"]}]"#)));
         assert!(!b.matches(&js(r#"[{"features":["a"],"id":null}]"#)));
+    }
+
+    #[test]
+    fn boolean_is_true_or_false_and_absent_differs_from_null_and_false() {
+        // an optional boolean: absent matches, false matches, null / 0 / "true" do not
+        let t = ty("record(flag: optional boolean)");
+        assert!(t.matches(&js("{}")));
+        assert!(t.matches(&js(r#"{"flag":false}"#)));
+        assert!(t.matches(&js(r#"{"flag":true}"#)));
+        for bad in [
+            r#"{"flag":null}"#,
+            r#"{"flag":0}"#,
+            r#"{"flag":1}"#,
+            r#"{"flag":"true"}"#,
+        ] {
+            assert!(!t.matches(&js(bad)), "{bad}");
+        }
+        // a boolean that is not optional: a declared key that is missing does not match, an
+        // undeclared key is ignored
+        let t = ty("record(flag: boolean)");
+        assert!(!t.matches(&js("{}")));
+        assert!(t.matches(&js(r#"{"flag":true,"other":[1,2]}"#)));
+        assert!(ty("list of boolean").matches(&js("[true,false]")));
+        assert!(!ty("list of boolean").matches(&js("[true,0]")));
+        assert_eq!(ty("list of boolean").canonical(), "list of boolean");
     }
 
     #[test]

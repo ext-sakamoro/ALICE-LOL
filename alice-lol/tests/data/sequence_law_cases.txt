@@ -449,3 +449,39 @@ x-input panels list of record(beats: list of text)
 over panels as p
 rule some hard: panels == panels
 example {"panels": [{"beats": []}]}
+
+=== boolean fields compare and are searched in lists | reads
+kind sequence
+x-input panels list of record(flag: boolean, flags: list of boolean, maybe: optional boolean)
+over panels as p
+rule flagged hard: p.flag == true implies has(p.flags, true)
+rule maybe soft: present(p.maybe) or absent(p.maybe)
+example {"panels": [{"flag": false, "flags": [false], "other": 1}]}
+
+=== a boolean compared with an integer | refuses | values of one type
+kind sequence
+x-input panels list of record(flag: boolean)
+over panels as p
+rule some hard: p.flag == 1
+example {"panels": [{"flag": true}]}
+
+=== an example with null for a boolean | refuses | does not have its type
+kind sequence
+x-input panels list of record(flag: optional boolean)
+over panels as p
+rule some hard: present(p.flag) or absent(p.flag)
+example {"panels": [{"flag": null}]}
+
+=== an example with a declared field missing | refuses | does not have its type
+kind sequence
+x-input panels list of record(flag: boolean)
+over panels as p
+rule some hard: p.flag or not p.flag
+example {"panels": [{}]}
+
+=== an example whose record has keys the declaration does not name | reads
+kind sequence
+x-input panels list of record(flag: boolean)
+over panels as p
+rule some hard: p.flag or not p.flag
+example {"panels": [{"flag": true, "beats": ["a"], "staging": {"x": 1}}], "extra": "ignored"}

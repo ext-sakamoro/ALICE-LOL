@@ -363,7 +363,7 @@ def law_dir():
 # -- types of x-input (written here, not imported: this file is an independent implementation)
 def parse_type(text):
     text = text.strip()
-    if text in ("number", "integer", "text"):
+    if text in ("number", "integer", "text", "boolean"):
         return (text,)
     if text.startswith("list of "):
         return ("list", parse_type(text[len("list of "):]))
@@ -390,6 +390,8 @@ def fits(v, t):
         return t[0] == "number" or float(v).is_integer()
     if t[0] == "text":
         return isinstance(v, str)
+    if t[0] == "boolean":
+        return isinstance(v, bool)
     if t[0] == "list":
         return isinstance(v, list) and all(fits(x, t[1]) for x in v)
     return isinstance(v, dict) and all(
