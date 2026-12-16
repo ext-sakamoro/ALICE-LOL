@@ -62,9 +62,9 @@ pub use procedure::{
     next_status, procedure_semantics_fingerprints, PROCEDURE_STATUSES, STEP_KINDS,
 };
 pub use sequence::{
-    sequence_law_from_file, sequence_semantics_fingerprints, Group as SequenceGroup,
-    Lit as SequenceLit, Path as SequencePath, Range as SequenceRange, Rule as SequenceRule,
-    SeqExpr, SequenceLaw, Strength,
+    bundled_sequence_law, sequence_law_from_file, sequence_semantics_fingerprints,
+    Group as SequenceGroup, Lit as SequenceLit, Path as SequencePath, Range as SequenceRange,
+    Rule as SequenceRule, SeqExpr, SequenceLaw, Strength, BUNDLED_SEQUENCE_LAWS,
 };
 pub use statute::{
     statute_semantics_fingerprints, ClauseKind, StatuteClause, StatuteLaw, MAX_LEGAL_TIME,

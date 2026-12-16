@@ -1,0 +1,8 @@
+law show_tell_split
+kind sequence
+claim a panel whose picture and words disagree is understood only when another panel of the scene hands the reader the truth: a fact the reader alone knows, or a wordless picture that does not itself disagree
+source the split between what is shown and what is told over the panels of a scene
+x-input panels list of record(disclosures: list of record(known_to: list of text), show_tell: record(shown: list of text, told: list of text, contradicts: boolean))
+over panels as p
+rule truth_supplied soft: p.show_tell.contradicts implies any q except p: (any d in q.disclosures: empty(d.known_to)) or (not empty(q.show_tell.shown) and empty(q.show_tell.told) and not q.show_tell.contradicts)
+example {"panels": [{"disclosures": [], "show_tell": {"shown": [], "told": [], "contradicts": false}}]}

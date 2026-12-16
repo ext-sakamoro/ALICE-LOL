@@ -1,0 +1,8 @@
+law tension_absence
+kind sequence
+claim when a scene has a contact and no panel of it shows the distance to the edge of the stage, the danger has not reached the reader; it is reported once, at the first contact
+source the supply of tension over the panels of a scene
+x-input panels list of record(beats: list of text, staging: record(edge_margin: optional number))
+over panels as p
+rule tension_supplied soft first: has(p.beats, "Contact") implies present(p.staging.edge_margin) or any q except p: present(q.staging.edge_margin)
+example {"panels": [{"beats": [], "staging": {}}]}

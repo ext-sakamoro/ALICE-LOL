@@ -582,6 +582,32 @@ impl<'a> Eval<'a> {
     }
 }
 
+/// The sequence laws this crate ships, `(name, text)`: the laws of a scene's panels under
+/// `laws/scene/`, read by a consumer through [`bundled_sequence_law`] instead of a copy
+pub const BUNDLED_SEQUENCE_LAWS: &[(&str, &str)] = &[
+    (
+        "ellipsis_recovery",
+        include_str!("../../../laws/scene/ellipsis_recovery.law"),
+    ),
+    (
+        "show_tell_split",
+        include_str!("../../../laws/scene/show_tell_split.law"),
+    ),
+    (
+        "tension_absence",
+        include_str!("../../../laws/scene/tension_absence.law"),
+    ),
+];
+
+/// The text of the bundled sequence law named `name` (see [`BUNDLED_SEQUENCE_LAWS`]), or `None`
+#[must_use]
+pub fn bundled_sequence_law(name: &str) -> Option<&'static str> {
+    BUNDLED_SEQUENCE_LAWS
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, text)| *text)
+}
+
 /// The measured value of the pin of [`SEQUENCE_SEMANTICS_PINS`]
 ///
 /// The answers of a law that reaches every part of the meaning: ranges at both ends, an empty

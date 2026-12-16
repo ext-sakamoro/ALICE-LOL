@@ -1,0 +1,25 @@
+law ellipsis_recovery
+kind sequence
+claim a stage of an action that a panel supplied is recovered from the panels after it; when only the panels before it supply it the reader turns back; when no other panel supplies it the stage is lost
+source the recovery rules over the panels of a scene in reading order: each panel is left out in turn and the remaining panels are asked whether they still supply what it showed
+x-input panels list of record(beats: list of text, staging: record(pair_distance: optional number, edge_margin: optional number), continuity: list of record(character_id: text, injuries: list of text, held_items: list of text))
+over panels as p min 2
+# causality: a stance is supplied by a step-in, a step-in by a shown distance, a contact by a reaction, a reaction by a reaction or a stance
+rule stance_after soft: has(p.beats, "Stance") implies any q after p: has(q.beats, "StepIn")
+rule stance_anywhere hard: has(p.beats, "Stance") implies any q except p: has(q.beats, "StepIn")
+rule step_in_after soft: has(p.beats, "StepIn") implies any q after p: present(q.staging.pair_distance)
+rule step_in_anywhere hard: has(p.beats, "StepIn") implies any q except p: present(q.staging.pair_distance)
+rule contact_after soft: has(p.beats, "Contact") implies any q after p: has(q.beats, "Reaction")
+rule contact_anywhere hard: has(p.beats, "Contact") implies any q except p: has(q.beats, "Reaction")
+rule reaction_after soft: has(p.beats, "Reaction") implies any q after p: has(q.beats, "Reaction") or has(q.beats, "Stance")
+rule reaction_anywhere hard: has(p.beats, "Reaction") implies any q except p: has(q.beats, "Reaction") or has(q.beats, "Stance")
+group causality: stance_after stance_anywhere step_in_after step_in_anywhere contact_after contact_anywhere reaction_after reaction_anywhere
+# tension: the distance to the edge of the stage is supplied by another panel that shows it
+rule tension_after soft: present(p.staging.edge_margin) implies any q after p: present(q.staging.edge_margin)
+rule tension_anywhere hard: present(p.staging.edge_margin) implies any q except p: present(q.staging.edge_margin)
+group tension: tension_after tension_anywhere
+# continuity: an injury or a held item of a character that is still there later must also have been there before this panel, else this panel is its only origin
+rule injury_origin hard: all c in p.continuity: all i in c.injuries: (any q after p: any d in q.continuity: d.character_id == c.character_id and has(d.injuries, i)) implies (any q before p: any d in q.continuity: d.character_id == c.character_id and has(d.injuries, i))
+rule item_origin hard: all c in p.continuity: all i in c.held_items: (any q after p: any d in q.continuity: d.character_id == c.character_id and has(d.held_items, i)) implies (any q before p: any d in q.continuity: d.character_id == c.character_id and has(d.held_items, i))
+group continuity: injury_origin item_origin
+example {"panels": [{"beats": [], "staging": {}, "continuity": []}, {"beats": [], "staging": {}, "continuity": []}]}

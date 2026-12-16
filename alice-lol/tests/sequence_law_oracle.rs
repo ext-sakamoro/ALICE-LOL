@@ -263,3 +263,36 @@ fn every_answer_of_the_table_is_the_one_written_by_hand() {
     println!("sequence law answers: {compared} compared");
     assert!(compared >= 15, "only {compared} answers compared");
 }
+
+#[test]
+fn every_bundled_sequence_law_reads_and_is_the_file_under_laws() {
+    use alice_lol::rule_law::{
+        bundled_sequence_law, rule_law_from_file, RuleLaw, BUNDLED_SEQUENCE_LAWS,
+    };
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut n = 0usize;
+    for (name, text) in BUNDLED_SEQUENCE_LAWS {
+        let on_disk = std::fs::read_to_string(root.join("laws/scene").join(format!("{name}.law")))
+            .unwrap_or_else(|e| panic!("laws/scene/{name}.law: {e}"));
+        assert_eq!(on_disk, *text, "{name}: the bundled text is the file");
+        assert_eq!(bundled_sequence_law(name), Some(*text));
+        let law = rule_law_from_file(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(
+            matches!(law, RuleLaw::Sequence(_)),
+            "{name} reads as a sequence law"
+        );
+        n += 1;
+    }
+    assert!(n >= 3, "only {n} bundled sequence laws");
+    assert_eq!(bundled_sequence_law("no_such_law"), None);
+    // every .law under laws/scene is bundled (a file added without the constant fails here)
+    let files = std::fs::read_dir(root.join("laws/scene"))
+        .expect("laws/scene")
+        .filter_map(Result::ok)
+        .filter(|e| e.path().extension().is_some_and(|x| x == "law"))
+        .count();
+    assert_eq!(
+        files, n,
+        "laws/scene has {files} law files, {n} are bundled"
+    );
+}
