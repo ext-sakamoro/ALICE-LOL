@@ -1064,6 +1064,54 @@ class Linear(unittest.TestCase):
 NBSP = " "
 
 
+SEQUENCE_RS = Path(__file__).resolve().parent.parent / "alice-lol" / "src" / "rule_law" / "sequence.rs"
+FUZZ_PY = Path(__file__).resolve().parent.parent / "conformance" / "law_line_fuzz.py"
+
+
+class SequenceTypeWhitespace(unittest.TestCase):
+    """The whitespace a sequence law's `x-input` type refuses is one list in both readers (the Rust
+    const is read from its source), and it is stated against the differential fuzz's set of spaces"""
+
+    def rust_list(self) -> set[int]:
+        src = SEQUENCE_RS.read_text(encoding="utf-8")
+        m = re.search(r"const NON_SEPARATOR_WHITESPACE: &\[char\] = &\[(.*?)\];", src, re.S)
+        self.assertIsNotNone(m, "NON_SEPARATOR_WHITESPACE in sequence.rs")
+        found = {int(h, 16) for h in re.findall(r"'\\u\{([0-9A-Fa-f]+)\}'", m.group(1))}
+        self.assertGreaterEqual(len(found), 20)
+        return found
+
+    def test_the_rust_and_python_lists_are_the_same_set(self):
+        self.assertEqual(self.rust_list(), {ord(c) for c in R._NON_SEPARATOR_WS})
+        self.assertEqual(len(R._NON_SEPARATOR_WS), len(set(R._NON_SEPARATOR_WS)))
+
+    def test_the_list_is_the_fuzz_spaces_without_the_separators_and_the_non_white_space(self):
+        text = FUZZ_PY.read_text(encoding="utf-8")
+        m = re.search(r"^SPACES = \{(.*?)^\}", text, re.S | re.M)
+        self.assertIsNotNone(m, "SPACES in law_line_fuzz.py")
+        ns = {}
+        exec("SPACES = {" + m.group(1) + "}", ns)  # the literal dict of the fuzz, nothing else
+        chars = {c for v in ns["SPACES"].values() for c in v}
+        self.assertGreaterEqual(len(chars), 10)
+        listed = {ord(c) for c in R._NON_SEPARATOR_WS}
+        for c in chars:
+            if c in " \t":
+                self.assertNotIn(ord(c), listed, "a separator is not refused")
+            elif c in "\u200b\ufeff":
+                # deliberately out: the zero width space and the byte order mark are not White_Space
+                # and stay characters of a token in both readers
+                self.assertNotIn(ord(c), listed, f"U+{ord(c):04X}")
+            else:
+                self.assertIn(ord(c), listed, f"U+{ord(c):04X} of the fuzz's spaces is refused")
+        # the two deliberately-out code points are token characters: the grammar refuses them, not
+        # the whitespace rule
+        for c in "\u200b\ufeff":
+            with self.assertRaises(R.RuleError) as e:
+                R.read_sequence_law(f"kind sequence\nx-input panels list of{c}record(beats: list of text)\n"
+                                    "over panels as p\nrule some hard: empty(p.beats)\n"
+                                    "example {\"panels\": [{\"beats\": []}]}\n")
+            self.assertNotIn("only space and tab", str(e.exception))
+
+
 class Separators(unittest.TestCase):
     """conformance/TASK.md "Tokens are separated by spaces or tabs": any other character is part of a token"""
 

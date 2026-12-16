@@ -411,7 +411,7 @@ A memory law has no `currencies` line. A file without `recall` never recalls.
 
 ### Sequence (`kind sequence`)
 
-A sequence law states rules over the elements of an ordered list (the panels of a scene, the cuts of a film, the screens of a flow, the bars of a score): every rule is evaluated at every element, and the answer names the elements where a rule does not hold. The inputs are typed as the `x-input` of a quantitative law ("Types of `x-input`" above: `number`, `integer`, `text`, `boolean`, `list of <type>`, `record(...)` with `optional` fields, nested), not with the scalar types of the other rule laws; a sequence law has no `const`, `x-split`, `x-bind`, `currencies` or `use` line.
+A sequence law states rules over the elements of an ordered list (the panels of a scene, the cuts of a film, the screens of a flow, the bars of a score): every rule is evaluated at every element, and the answer names the elements where a rule does not hold. The inputs are typed as the `x-input` of a quantitative law ("Types of `x-input`" above: `number`, `integer`, `text`, `boolean`, `list of <type>`, `record(...)` with `optional` fields, nested), not with the scalar types of the other rule laws; a sequence law has no `const`, `x-split`, `x-bind`, `currencies` or `use` line. The `x-input` type of a sequence law is tokens of this law: only the space and the tab separate them, and a type text containing another whitespace character (a no-break space, an ideographic space, …) is refused, unlike the `x-input` of an audit law, whose reader follows the conformance reference implementation.
 
 | line | meaning |
 |------|---------|

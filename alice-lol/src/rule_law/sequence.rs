@@ -24,6 +24,17 @@ use super::{
 };
 use crate::law_input::{parse_json, Field, InputType, Json};
 
+/// The whitespace a sequence law's `x-input` type refuses: every code point of Unicode's
+/// `White_Space` property other than the space and the tab that separate tokens (conformance/TASK.md
+/// "Sequence", the `x-input` type). The same list is `_NON_SEPARATOR_WS` in `scripts/law_rules.py`
+/// (`scripts/test_law_rules.py` reads this one and compares). U+200B (zero width space) and U+FEFF
+/// (byte order mark) are not `White_Space` and stay characters of a token in both readers.
+const NON_SEPARATOR_WHITESPACE: &[char] = &[
+    '\u{000A}', '\u{000B}', '\u{000C}', '\u{000D}', '\u{0085}', '\u{00A0}', '\u{1680}', '\u{2000}',
+    '\u{2001}', '\u{2002}', '\u{2003}', '\u{2004}', '\u{2005}', '\u{2006}', '\u{2007}', '\u{2008}',
+    '\u{2009}', '\u{200A}', '\u{2028}', '\u{2029}', '\u{202F}', '\u{205F}', '\u{3000}',
+];
+
 /// The words of a sequence law that are not names (conformance/TASK.md "Sequence", "Names")
 const SEQUENCE_RESERVED: &[&str] = &[
     "any", "all", "after", "before", "except", "in", "implies", "present", "absent", "has",
@@ -700,6 +711,21 @@ pub(super) fn read_sequence(
                 return Err(err(n, "`x-input <name> <type>`"));
             }
             declare(&mut names, n, name, "input")?;
+            // the type text is tokens of this law (conformance/TASK.md "Tokens are separated by
+            // spaces or tabs"), so another whitespace in it is refused here, before the type
+            // grammar (whose reader is the quantitative laws') sees it
+            if let Some(c) = rest[at..]
+                .chars()
+                .find(|c| NON_SEPARATOR_WHITESPACE.contains(c))
+            {
+                return Err(err(
+                    n,
+                    format!(
+                        "x-input type: only space and tab separate tokens, found U+{:04X}",
+                        c as u32
+                    ),
+                ));
+            }
             let ty = InputType::parse(&rest[at..]).map_err(|e| err(n, e.to_string()))?;
             inputs.push((name.to_owned(), ty));
             continue;
@@ -1412,21 +1438,33 @@ impl Parser<'_> {
 mod tests {
     use super::*;
 
-    /// The tree of a law written by hand, so the parse is pinned and not only its success (the
-    /// law is the base case of `tests/data/sequence_law_cases.txt`)
+    /// The table of accept / refuse cases both readers take (`tests/sequence_law_oracle.rs` reads
+    /// the same file)
+    const CASES: &str = include_str!("../../tests/data/sequence_law_cases.txt");
+
+    /// The text of the case of the table whose header starts with `prefix`
+    fn case_text(prefix: &str) -> String {
+        let mut out = String::new();
+        let mut inside = false;
+        for line in CASES.lines() {
+            if let Some(head) = line.strip_prefix("=== ") {
+                inside = head.starts_with(prefix);
+                continue;
+            }
+            if inside {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+        assert!(!out.is_empty(), "no case `{prefix}` in the table");
+        out
+    }
+
+    /// The tree of the base case of the table, written by hand, so the parse is pinned and not
+    /// only its success
     #[test]
     fn the_tree_of_the_base_law_is_the_one_written_by_hand() {
-        let law = sequence_law_from_file(
-            "law scene_rules\nkind sequence\n\
-             x-input panels list of record(beats: list of text, staging: record(pair_distance: optional number, edge_margin: optional number), notes: list of record(who: text, items: list of text))\n\
-             x-input title text\n\
-             over panels as p min 2\n\
-             rule contact_forward soft: has(p.beats, \"contact\") implies any q after p: has(q.beats, \"reaction\")\n\
-             rule contact_anywhere hard: has(p.beats, \"contact\") implies any q except p: has(q.beats, \"reaction\")\n\
-             group causality: contact_forward contact_anywhere\n\
-             example {\"panels\": [{\"beats\": [\"contact\"], \"staging\": {\"edge_margin\": 0.5}, \"notes\": []}, {\"beats\": [\"reaction\"], \"staging\": {}, \"notes\": []}], \"title\": \"x\"}\n",
-        )
-        .expect("the base law reads");
+        let law = sequence_law_from_file(&case_text("base:")).expect("the base law reads");
         assert_eq!(law.sequence, "panels");
         assert_eq!(law.element, "p");
         assert_eq!(law.min, 2);

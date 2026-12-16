@@ -499,3 +499,24 @@ x-input panels list of record(flag: boolean)
 over panels as p
 rule some hard: p.flag or not p.flag
 example {"panels": [{"flag": true, "beats": ["a"], "staging": {"x": 1}}], "extra": "ignored"}
+
+=== x-input type with an ideographic space between two words | refuses | only space and tab separate tokens, found U+3000
+kind sequence
+x-input panels list of　record(beats: list of text)
+over panels as p
+rule some hard: empty(p.beats)
+example {"panels": [{"beats": []}]}
+
+=== x-input type with an ideographic space after the type | refuses | only space and tab separate tokens, found U+3000
+kind sequence
+x-input panels list of record(beats: list of text)　
+over panels as p
+rule some hard: empty(p.beats)
+example {"panels": [{"beats": []}]}
+
+=== x-input type with a no-break space before a field type | refuses | only space and tab separate tokens, found U+00A0
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule some hard: empty(p.beats)
+example {"panels": [{"beats": []}]}

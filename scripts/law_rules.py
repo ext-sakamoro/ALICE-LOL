@@ -85,6 +85,11 @@ def _trim(s: str) -> str:
     return s.strip(WS)
 
 
+def _ltrim(s: str) -> str:
+    """`s` without the spaces and tabs at its start (a no-break space or an ideographic space stays)"""
+    return s.lstrip(WS)
+
+
 def _normal_key(key: str) -> str:
     """A key as written in a delta operation, its tokens joined by one space (the form of `_key`)"""
     return " ".join(_words(key))
@@ -2578,17 +2583,31 @@ def _seq_tokens(src: str):
     return out
 
 
+# The whitespace a sequence law's `x-input` type refuses: every code point of Unicode's White_Space
+# property other than the space and the tab that separate tokens (conformance/TASK.md "Sequence", the
+# `x-input` type). The same list is `NON_SEPARATOR_WHITESPACE` in `alice-lol/src/rule_law/sequence.rs`
+# (test_law_rules.py compares the two). U+200B and U+FEFF are not White_Space and stay token characters
+_NON_SEPARATOR_WS = ("\u000a\u000b\u000c\u000d\u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005"
+                     "\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000")
+
+
 def _seq_type(text: str):
     """The type grammar of `x-input` (conformance/TASK.md "Types of `x-input`"): ("number",) /
-    ("integer",) / ("text",) / ("list", t) / ("record", [(name, optional, t), ...])"""
-    t, rest = _seq_type_prefix(text.strip())
-    if rest.strip():
-        raise RuleError(f"x-input type: text after the type: `{rest.strip()}`")
+    ("integer",) / ("text",) / ("list", t) / ("record", [(name, optional, t), ...])
+
+    The text is tokens of a rule law (separated by spaces and tabs only), so another whitespace in
+    it is refused before the type grammar (the quantitative laws' reader) sees it"""
+    for c in text:
+        if c in _NON_SEPARATOR_WS:
+            raise RuleError(f"x-input type: only space and tab separate tokens, found U+{ord(c):04X}")
+    t, rest = _seq_type_prefix(_trim(text))
+    if _trim(rest):
+        raise RuleError(f"x-input type: text after the type: `{_trim(rest)}`")
     return t
 
 
 def _seq_type_prefix(s: str):
-    s = s.lstrip()
+    s = _ltrim(s)
     for word in ("number", "integer", "text", "boolean"):
         if s.startswith(word) and not re.match(r"[A-Za-z0-9_]", s[len(word):len(word) + 1] or " "):
             return (word,), s[len(word):]
@@ -2602,18 +2621,18 @@ def _seq_type_prefix(s: str):
             name, sep, after = rest.partition(":")
             if not sep:
                 raise RuleError(f"x-input type: field name expected at `{rest}`")
-            name = name.strip()
+            name = _trim(name)
             if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", name):
                 raise RuleError(f"x-input type: bad field name `{name}`")
             if any(f[0] == name for f in fields):
                 raise RuleError(f"x-input type: field `{name}` appears twice")
-            after = after.lstrip()
+            after = _ltrim(after)
             opt = after.startswith("optional ")
             if opt:
                 after = after[len("optional "):]
             ty, after = _seq_type_prefix(after)
             fields.append((name, opt, ty))
-            after = after.lstrip()
+            after = _ltrim(after)
             if after.startswith(","):
                 rest = after[1:]
                 continue
