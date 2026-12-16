@@ -666,7 +666,7 @@ impl ETy {
 }
 
 /// Whether two values of this type are compared with `==` / `!=`
-fn comparable(t: &ETy) -> bool {
+const fn comparable(t: &ETy) -> bool {
     matches!(t, ETy::Bool | ETy::Of(InputType::Text | InputType::Integer))
 }
 
@@ -714,10 +714,9 @@ impl Parser<'_> {
 
     fn parse(&mut self) -> Result<Typed, String> {
         let e = self.implies()?;
-        match self.peek() {
-            None => Ok(e),
-            Some(t) => Err(format!("unexpected {t:?} after the expression")),
-        }
+        self.peek().map_or(Ok(e), |t| {
+            Err(format!("unexpected {t:?} after the expression"))
+        })
     }
 
     fn boolean(e: &Typed, what: &str) -> Result<(), String> {

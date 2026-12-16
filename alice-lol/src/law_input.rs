@@ -464,8 +464,7 @@ impl InputType {
         match (self, v) {
             (Self::Number, Json::Number(x)) => x.is_finite(),
             (Self::Integer, Json::Number(x)) => x.is_finite() && x.fract() == 0.0,
-            (Self::Text, Json::Text(_)) => true,
-            (Self::Boolean, Json::Bool(_)) => true,
+            (Self::Text, Json::Text(_)) | (Self::Boolean, Json::Bool(_)) => true,
             (Self::List(t), Json::Array(xs)) => xs.iter().all(|x| t.matches(x)),
             (Self::Record(fs), Json::Object(_)) => fs
                 .iter()
