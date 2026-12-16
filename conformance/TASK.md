@@ -206,7 +206,7 @@ Output: `{"outputs": {"verdict": "<one of the six words>", "subject": "<name>" o
 
 ## Rule laws
 
-A rule law states a rule of a product instead of a quantity: a **state machine** (`kind machine`), a **predicate** over typed inputs (`kind predicate`) a **table** whose first holding row gives the answer (`kind table`), the clauses of a **statute** (`kind statute`), the steps of an administrative **procedure** (`kind procedure`), the obligations of a **contract** (`kind contract`), or one **memory** of a character (`kind memory`). Its answer is exact: every output is text, `true` / `false`, `null` or a list of texts, and it is compared exactly.
+A rule law states a rule of a product instead of a quantity: a **state machine** (`kind machine`), a **predicate** over typed inputs (`kind predicate`) a **table** whose first holding row gives the answer (`kind table`), the clauses of a **statute** (`kind statute`), the steps of an administrative **procedure** (`kind procedure`), the obligations of a **contract** (`kind contract`), one **memory** of a character (`kind memory`), or rules over the elements of an ordered list, a **sequence** (`kind sequence`). Its answer is exact: every output is text, `true` / `false`, `null`, an integer, or a list of texts, and it is compared exactly.
 
 ### Reading a rule law file
 
@@ -408,6 +408,44 @@ A memory law has no `currencies` line. A file without `recall` never recalls.
 **Output:** `{"outputs": {"recalled": true | false}}`: the value of the `recall` expression (`false` without a `recall` line).
 
 **Identifier.** Every line that changes what a program computes from the law is part of the identifier: the category, `formed`, the weights (in the order of their axis names), the links (in the order of the identifiers), the inputs, the constants and the `recall` expression. The `line` lines are not: rewording what the character says does not make another memory.
+
+### Sequence (`kind sequence`)
+
+A sequence law states rules over the elements of an ordered list (the panels of a scene, the cuts of a film, the screens of a flow, the bars of a score): every rule is evaluated at every element, and the answer names the elements where a rule does not hold. The inputs are typed as the `x-input` of a quantitative law ("Types of `x-input`" above: `number`, `integer`, `text`, `boolean`, `list of <type>`, `record(...)` with `optional` fields, nested), not with the scalar types of the other rule laws; a sequence law has no `const`, `x-split`, `x-bind`, `currencies` or `use` line.
+
+| line | meaning |
+|------|---------|
+| `x-input <name> <type>` | an input of the request, with its type ("Types of `x-input`") |
+| `over <input> as <variable> [min <n>]` | exactly once: the sequence. `<input>` is an `x-input` of type `list of record(...)`, `<variable>` names the element the rules are evaluated at, and `<n>` (an integer of at least 1; 1 when absent) is the fewest elements a request must have |
+| `rule <label> <hard\|soft> [first]: <expression>` | at least one: a boolean expression over the element. Where it is false, the rule fails at that element with that strength. With `first`, only the first element (in order) where it fails is reported |
+| `group <name>: <label> <label>...` | rules reported together under the group's name: at each element, of the group's failing rules only the strongest (hard over soft) is reported, once. A label is in at most one group; a group names at least one label |
+| `example <JSON object>` | request inputs the law accepts without a violation (at least `min` elements, every rule holding at every element), written on one line. It is not read by an implementation; the checks start from it, and a law file whose example does not hold does not read |
+
+**Names.** A variable, an input, a label and a group name are names as in the other rule laws (a lower-case letter, then lower-case letters, digits and `_`). The words `any`, `all`, `after`, `before`, `except`, `in`, `implies`, `present`, `absent`, `has`, `empty`, `hard`, `soft`, `first`, `true`, `false`, `and`, `or` and `not` are not names. Labels and group names each have a namespace of their own; a label, a group name and a variable are declared once (a variable bound by a quantifier cannot be bound again inside its body, and cannot be the `over` variable).
+
+**Expressions** of a sequence law (from the loosest binding to the tightest):
+
+| form | types | value |
+|------|-------|-------|
+| `a implies b` | bool | `not a or b`; right associative, the loosest operator |
+| `a or b`, `a and b`, `not a` | bool | as usual |
+| `a == b`, `a != b` | two values of one type: `text`, `integer` or `boolean` | equality. A `number`, a list, a record or a path to an optional field is not compared |
+| `<variable>.<field>.<field>...` | a record and the fields of its declared type | the field. Every field of the path must be declared; a path to or through an `optional` field is read only by `present` / `absent` |
+| `present(<path>)`, `absent(<path>)` | a path whose last field is `optional` and whose other fields are not | whether the request has the field (`null` is a value that does not have the field's type, so the request does not match; it is not absence) |
+| `has(<path>, <value>)` | a path to a `list of` text / integer / boolean, and a value of the element type | whether an element equals the value |
+| `empty(<path>)` | a path to a list | whether the list has no element |
+| `any <v> after <u>: <body>` | `<u>` a variable bound to the sequence; `<body>` bool | whether `<body>` holds for some element of the sequence after `<u>` |
+| `any <v> before <u>: <body>` | the same | for some element before `<u>` |
+| `any <v> except <u>: <body>` | the same | for some element other than `<u>`, in order |
+| `any <v> in <path>: <body>` | a path to a list; `<body>` bool | for some element of that list (a record or a scalar) |
+| `all <v> ... : <body>` | the same four ranges | whether `<body>` holds for every element of the range |
+| literals | `"text"`, an integer (as for the other rule laws), `true`, `false` | |
+
+A quantifier's body extends as far to the right as the expression goes (to the closing parenthesis or the end of the line), and it is the only place the variable is in scope. **The ranges `after`, `before` and `except` never contain `<u>` itself.** **Over an empty range `any` is false and `all` is true**: `after <u>` when `<u>` is the last element, `before <u>` when it is the first, `except <u>` when the sequence has one element, `in` over an empty list. A variable bound to the sequence is the `over` variable or a variable bound by `after`, `before` or `except`; a variable bound by `in` is not (it is an element of another list), so `after` / `before` / `except` cannot name it. The parts of the file that are expressions are the `rule` lines; the limits above (256 tokens, 64 levels; a quantifier is one level, as `not` and a call are) apply to each.
+
+**A request** gives the `x-input` values. A request without one of the `x-input` keys is an error of the request (status 2). The law is **undecided** when the sequence input does not match its type, has fewer than `min` elements, or another input does not match its type (as an audit's measurement that is not measured): it does not reject, and it does not report a violation. Keys the declarations do not name are ignored.
+
+**The answer**: `{"outputs": {"compared": <n>, "violations": [<text>, ...], "undecided": null}}` where `<n>` is the number of elements the rules were evaluated at (the length of the sequence) and each violation is the text `"<index> <name> <strength>"`: the 0-based index of the element, the group's name or (for a rule in no group) the rule's label, and `hard` or `soft`; violations are in the order of the elements, then the order of the `rule` lines (a group at the position of its first label). When the law is undecided: `{"outputs": {"compared": 0, "violations": null, "undecided": "<why>"}}`. A sequence law never answers `rejected`.
 
 ### Editions of a rule set (`domain` / `edition`)
 

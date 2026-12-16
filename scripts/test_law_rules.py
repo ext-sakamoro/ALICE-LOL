@@ -1181,5 +1181,72 @@ class Limits(unittest.TestCase):
             self.assertEqual(R.respond(law, req)[0], "rejected", str(req)[:60])
 
 
+CASES = Path(__file__).resolve().parent.parent / "alice-lol" / "tests" / "data" / "sequence_law_cases.txt"
+
+
+def sequence_cases():
+    """(name, law text, None | phrase) from the one accept / refuse table both readers take"""
+    out = []
+    for line in CASES.read_text(encoding="utf-8").split("\n"):
+        if line.startswith("=== "):
+            parts = [x.strip() for x in line[4:].split("|", 2)]
+            if parts[1:] == ["reads"]:
+                out.append([parts[0], "", None])
+            elif len(parts) == 3 and parts[1] == "refuses":
+                out.append([parts[0], "", parts[2]])
+            else:
+                raise AssertionError(f"case header {line!r}")
+        elif out:
+            out[-1][1] += line + "\n"
+    return out
+
+
+class Sequence(unittest.TestCase):
+    def test_every_case_of_the_table_reads_or_refuses_as_written(self):
+        reads = refuses = 0
+        for name, law, phrase in sequence_cases():
+            if phrase is None:
+                R.read_sequence_law(law)
+                reads += 1
+            else:
+                with self.assertRaises(R.RuleError, msg=name) as cm:
+                    R.read_sequence_law(law)
+                self.assertIn(phrase, str(cm.exception), name)
+                refuses += 1
+        self.assertGreaterEqual(reads, 10)
+        self.assertGreaterEqual(refuses, 30)
+
+    def test_the_tree_of_the_base_law(self):
+        law = next(law for name, law, _ in sequence_cases() if name.startswith("base:"))
+        s = R.read_sequence_law(law)
+        self.assertEqual((s["sequence"], s["element"], s["min"]), ("panels", "p", 2))
+        self.assertEqual([lb for lb, *_ in s["rules"]], ["contact_forward", "contact_anywhere"])
+        self.assertEqual(s["groups"], [("causality", ["contact_forward", "contact_anywhere"])])
+        has = lambda root, word: ("has", root, ["beats"], ("lit", "text", word))  # noqa: E731
+        self.assertEqual(s["rules"][0][1:], ("soft", False, ("implies", has("p", "contact"),
+                                                             ("any", "q", ("after", "p"), has("q", "reaction")))))
+        self.assertEqual(s["rules"][1][1:], ("hard", False, ("implies", has("p", "contact"),
+                                                             ("any", "q", ("except", "p"), has("q", "reaction")))))
+
+    def test_the_limits_hold_exactly(self):
+        def law(expr):
+            return ("kind sequence\nx-input panels list of record(beats: list of text)\nover panels as p\n"
+                    f"rule some hard: {expr}\nexample {{\"panels\": [{{\"beats\": []}}]}}\n")
+        at = " and ".join(["true"] * 128)  # 255 tokens; each `not` is one more
+        R.read_sequence_law(law("not " + at))
+        with self.assertRaises(R.RuleError) as cm:
+            R.read_sequence_law(law("not not " + at))
+        self.assertIn("at most 256 tokens", str(cm.exception))
+        R.read_sequence_law(law("(" * 64 + "true" + ")" * 64))
+        with self.assertRaises(R.RuleError) as cm:
+            R.read_sequence_law(law("(" * 65 + "true" + ")" * 65))
+        self.assertIn("at most 64 levels", str(cm.exception))
+        R.read_sequence_law(law("(" * 63 + "any q after p: true" + ")" * 63))
+        with self.assertRaises(R.RuleError) as cm:
+            R.read_sequence_law(law("(" * 64 + "any q after p: true" + ")" * 64))
+        self.assertIn("at most 64 levels", str(cm.exception))
+
+
+
 if __name__ == "__main__":
     unittest.main()

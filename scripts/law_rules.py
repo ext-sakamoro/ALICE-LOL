@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 import re
 import tomllib
 from pathlib import Path
@@ -2505,3 +2506,519 @@ def coverage(law, vecs):
     if not any(v["kind"] == "request_error" for v in vecs):
         missing.append("a request error")
     return missing
+
+
+# ------------------------------------------------------------------ sequence laws (kind sequence)
+# conformance/TASK.md "Sequence (`kind sequence`)": rules over the elements of an ordered list. This
+# reader reads a sequence law file (the inputs typed as the `x-input` of a quantitative law, the
+# `over` line, the `rule` lines with the ordered quantifiers, the `group` lines, the `example`);
+# it is the second reader of alice-lol/tests/data/sequence_law_cases.txt (the Rust one is
+# alice-lol/src/rule_law/sequence.rs), so a law reads in both or in neither.
+
+SEQUENCE_RESERVED = {"any", "all", "after", "before", "except", "in", "implies", "present", "absent",
+                     "has", "empty", "hard", "soft", "first", "true", "false", "and", "or", "not"}
+
+SEQ_TOKEN = re.compile(r"""
+    (?P<ws>[ \t]+)
+  | (?P<int>[0-9]+)
+  | (?P<text>"[^"\\]*")
+  | (?P<op>==|!=|\(|\)|,|\.|:)
+  | (?P<name>[a-z][a-z0-9_]*)
+""", re.X)
+
+
+def _seq_tokens(src: str):
+    out, i = [], 0
+    while i < len(src):
+        if src[i] == '"' and '"' not in src[i + 1:].split("\\", 1)[0]:
+            raise RuleError(f"`{src[i:]}`: a text literal is not closed")
+        m = SEQ_TOKEN.match(src, i)
+        if not m:
+            raise RuleError(f"`{src}`: unexpected `{src[i:]}`")
+        i = m.end()
+        k = m.lastgroup
+        if k == "ws":
+            continue
+        if k == "int":
+            v = _parse_int_text(m.group())
+            if v is None:
+                raise RuleError(f"integer literal `{m.group()}`")
+            out.append(("int", v))
+        elif k == "text":
+            out.append(("text", m.group()[1:-1]))
+        else:
+            out.append((k, m.group()))
+    return out
+
+
+def _seq_type(text: str):
+    """The type grammar of `x-input` (conformance/TASK.md "Types of `x-input`"): ("number",) /
+    ("integer",) / ("text",) / ("list", t) / ("record", [(name, optional, t), ...])"""
+    t, rest = _seq_type_prefix(text.strip())
+    if rest.strip():
+        raise RuleError(f"x-input type: text after the type: `{rest.strip()}`")
+    return t
+
+
+def _seq_type_prefix(s: str):
+    s = s.lstrip()
+    for word in ("number", "integer", "text"):
+        if s.startswith(word) and not re.match(r"[A-Za-z0-9_]", s[len(word):len(word) + 1] or " "):
+            return (word,), s[len(word):]
+    if s.startswith("list of "):
+        inner, rest = _seq_type_prefix(s[len("list of "):])
+        return ("list", inner), rest
+    if s.startswith("record("):
+        rest = s[len("record("):]
+        fields = []
+        while True:
+            name, sep, after = rest.partition(":")
+            if not sep:
+                raise RuleError(f"x-input type: field name expected at `{rest}`")
+            name = name.strip()
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", name):
+                raise RuleError(f"x-input type: bad field name `{name}`")
+            if any(f[0] == name for f in fields):
+                raise RuleError(f"x-input type: field `{name}` appears twice")
+            after = after.lstrip()
+            opt = after.startswith("optional ")
+            if opt:
+                after = after[len("optional "):]
+            ty, after = _seq_type_prefix(after)
+            fields.append((name, opt, ty))
+            after = after.lstrip()
+            if after.startswith(","):
+                rest = after[1:]
+                continue
+            if after.startswith(")"):
+                return ("record", fields), after[1:]
+            raise RuleError(f"x-input type: `,` or `)` expected at `{after}`")
+    raise RuleError(f"x-input type: a type is expected at `{s}`")
+
+
+def _seq_fits(v, t) -> bool:
+    """Whether a JSON value has an `x-input` type (a part that does not match makes the whole not match)"""
+    if t[0] in ("number", "integer"):
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            return False
+        return t[0] == "number" or float(v).is_integer()
+    if t[0] == "text":
+        return isinstance(v, str)
+    if t[0] == "list":
+        return isinstance(v, list) and all(_seq_fits(x, t[1]) for x in v)
+    return isinstance(v, dict) and all(
+        (n in v and _seq_fits(v[n], ft)) or (n not in v and opt) for n, opt, ft in t[1])
+
+
+def _seq_type_name(t) -> str:
+    if t[0] in ("number", "integer", "text"):
+        return t[0]
+    if t[0] == "list":
+        return "list of " + _seq_type_name(t[1])
+    return "record(" + ", ".join(f"{n}: {'optional ' if o else ''}{_seq_type_name(ft)}" for n, o, ft in t[1]) + ")"
+
+
+def _ety_name(ty) -> str:
+    return "a boolean" if ty == "bool" else f"`{_seq_type_name(ty)}`"
+
+
+def _seq_comparable(ty) -> bool:
+    return ty == "bool" or ty in (("text",), ("integer",))
+
+
+class _SeqParser:
+    """The expressions of a `rule` line (conformance/TASK.md "Sequence", "Expressions"); every node
+    is typed as it is built. `scope` is a list of (name, type, bound to the sequence)"""
+
+    def __init__(self, toks, scope, names):
+        self.toks, self.i, self.depth, self.scope, self.names = toks, 0, 0, list(scope), names
+
+    def peek(self):
+        return self.toks[self.i] if self.i < len(self.toks) else None
+
+    def is_op(self, op):
+        return self.peek() == ("op", op)
+
+    def is_word(self, w):
+        return self.peek() == ("name", w)
+
+    def expect_op(self, op):
+        if not self.is_op(op):
+            raise RuleError(f"`{op}` is expected")
+        self.i += 1
+
+    def deeper(self):
+        self.depth += 1
+        if self.depth > MAX_EXPRESSION_DEPTH:
+            raise RuleError(f"an expression nests at most {MAX_EXPRESSION_DEPTH} levels")
+
+    def parse(self):
+        e = self.implies()
+        if self.peek() is not None:
+            raise RuleError(f"unexpected {self.peek()!r} after the expression")
+        return e
+
+    @staticmethod
+    def boolean(e, what):
+        if e[1] != "bool":
+            raise RuleError(f"{what} takes booleans, this is {_ety_name(e[1])}")
+
+    def implies(self):
+        a = self.or_()
+        if self.is_word("implies"):
+            self.i += 1
+            b = self.implies()
+            self.boolean(a, "`implies`")
+            self.boolean(b, "`implies`")
+            return (("implies", a[0], b[0]), "bool")
+        return a
+
+    def or_(self):
+        a = self.and_()
+        while self.is_word("or"):
+            self.i += 1
+            b = self.and_()
+            self.boolean(a, "`or`")
+            self.boolean(b, "`or`")
+            a = (("or", a[0], b[0]), "bool")
+        return a
+
+    def and_(self):
+        a = self.not_()
+        while self.is_word("and"):
+            self.i += 1
+            b = self.not_()
+            self.boolean(a, "`and`")
+            self.boolean(b, "`and`")
+            a = (("and", a[0], b[0]), "bool")
+        return a
+
+    def not_(self):
+        if self.is_word("not"):
+            self.i += 1
+            self.deeper()
+            a = self.not_()
+            self.depth -= 1
+            self.boolean(a, "`not`")
+            return (("not", a[0]), "bool")
+        return self.cmp()
+
+    def cmp(self):
+        a = self.primary()
+        if not (self.is_op("==") or self.is_op("!=")):
+            return a
+        eq = self.is_op("==")
+        self.i += 1
+        b = self.primary()
+        if self.is_op("==") or self.is_op("!="):
+            raise RuleError("comparisons do not chain")
+        if not _seq_comparable(a[1]):
+            raise RuleError(f"{_ety_name(a[1])} is not compared")
+        if a[1] != b[1]:
+            raise RuleError(f"`==` / `!=` compare values of one type: {_ety_name(a[1])} and {_ety_name(b[1])}")
+        return (("eq" if eq else "ne", a[0], b[0]), "bool")
+
+    def primary(self):
+        tok = self.peek()
+        if tok is None:
+            raise RuleError("an expression ends early")
+        self.i += 1
+        k, v = tok
+        if tok == ("op", "("):
+            self.deeper()
+            e = self.implies()
+            self.expect_op(")")
+            self.depth -= 1
+            return e
+        if k == "int":
+            return (("lit", "int", v), ("integer",))
+        if k == "text":
+            return (("lit", "text", v), ("text",))
+        if k == "name" and v in ("true", "false"):
+            return (("lit", "bool", v == "true"), "bool")
+        if k == "name" and v in ("any", "all"):
+            return self.quantifier(v == "any")
+        if k == "name" and v in ("present", "absent", "has", "empty"):
+            return self.call(v)
+        if k == "name":
+            path = self.path_after(v)
+            ty, optional = self.path_type(path)
+            if optional:
+                raise RuleError(f"`{_path_text(path)}` reads an optional field: only `present` / `absent` read one")
+            return (("path",) + path, ty)
+        raise RuleError(f"unexpected `{v}`")
+
+    def path_after(self, root):
+        fields = []
+        while self.is_op("."):
+            self.i += 1
+            t = self.peek()
+            if t is None or t[0] != "name":
+                raise RuleError("a field name is expected after `.`")
+            self.i += 1
+            fields.append(t[1])
+        return (root, fields)
+
+    def path_type(self, path):
+        root, fields = path
+        b = next((x for x in reversed(self.scope) if x[0] == root), None)
+        if b is None:
+            raise RuleError(f"`{root}` is not in scope")
+        ty, optional = b[1], False
+        for f in fields:
+            if ty[0] != "record":
+                raise RuleError(f"`{_path_text(path)}`: `{f}` is read from a value that is not a record")
+            field = next((x for x in ty[1] if x[0] == f), None)
+            if field is None:
+                raise RuleError(f"`{_path_text(path)}`: no field `{f}`")
+            optional = optional or field[1]
+            ty = field[2]
+        return ty, optional
+
+    def path_arg(self):
+        t = self.peek()
+        if t is None or t[0] != "name":
+            raise RuleError("a path is expected")
+        self.i += 1
+        path = self.path_after(t[1])
+        ty, optional = self.path_type(path)
+        return path, ty, optional
+
+    def call(self, f):
+        self.expect_op("(")
+        self.deeper()
+        path, ty, optional = self.path_arg()
+        if f in ("present", "absent"):
+            root, fields = path
+            last_optional = False
+            if fields:
+                pty, poptional = self.path_type((root, fields[:-1]))
+                last_optional = (not poptional and pty[0] == "record"
+                                 and any(x[0] == fields[-1] and x[1] for x in pty[1]))
+            if not last_optional:
+                raise RuleError(f"`{f}({_path_text(path)})`: the last field is not `optional` (or an earlier one is)")
+            e = (f,) + path
+        elif f == "empty":
+            if optional:
+                raise RuleError(f"`empty({_path_text(path)})` reads an optional field")
+            if ty[0] != "list":
+                raise RuleError(f"`empty({_path_text(path)})`: not a list")
+            e = ("empty",) + path
+        else:
+            if optional:
+                raise RuleError(f"`has({_path_text(path)}, ...)` reads an optional field")
+            if ty[0] != "list":
+                raise RuleError(f"`has({_path_text(path)}, ...)`: not a list")
+            elem = ty[1]
+            if not _seq_comparable(elem):
+                raise RuleError(f"`has({_path_text(path)}, ...)`: a list of {_ety_name(elem)} is not searched")
+            self.expect_op(",")
+            v = self.primary()
+            if v[1] != elem:
+                raise RuleError(f"`has({_path_text(path)}, ...)`: the value is {_ety_name(v[1])}, the elements are {_ety_name(elem)}")
+            e = ("has",) + path + (v[0],)
+        self.expect_op(")")
+        self.depth -= 1
+        return (e, "bool")
+
+    def quantifier(self, any_):
+        word = "any" if any_ else "all"
+        t = self.peek()
+        if t is None or t[0] != "name":
+            raise RuleError(f"`{word} <variable> after|before|except|in ...`")
+        self.i += 1
+        var = t[1]
+        if not NAME.match(var) or var in RESERVED or var in SEQUENCE_RESERVED:
+            raise RuleError(f"`{var}` is not a name (variable)")
+        if any(b[0] == var for b in self.scope) or var in self.names:
+            raise RuleError(f"`{var}` is already bound")
+        t = self.peek()
+        if t is None or t[0] != "name":
+            raise RuleError(f"`{word} {var} after|before|except|in ...`")
+        self.i += 1
+        kw = t[1]
+        if kw in ("after", "before", "except"):
+            u = self.peek()
+            if u is None or u[0] != "name":
+                raise RuleError(f"`{kw} <variable>`")
+            self.i += 1
+            b = next((x for x in reversed(self.scope) if x[0] == u[1]), None)
+            if b is None:
+                raise RuleError(f"`{u[1]}` is not in scope")
+            if not b[2]:
+                raise RuleError(f"`{kw} {u[1]}`: `{u[1]}` is not bound to the sequence")
+            rng, ty, in_seq = (kw, u[1]), b[1], True
+        elif kw == "in":
+            path, ty, optional = self.path_arg()
+            if optional:
+                raise RuleError(f"`in {_path_text(path)}` reads an optional field")
+            if ty[0] != "list":
+                raise RuleError(f"`in {_path_text(path)}`: not a list")
+            rng, ty, in_seq = ("in",) + path, ty[1], False
+        else:
+            raise RuleError(f"`{word} {var} after|before|except|in ...`")
+        self.expect_op(":")
+        self.deeper()
+        self.scope.append((var, ty, in_seq))
+        body = self.implies()
+        self.scope.pop()
+        self.depth -= 1
+        self.boolean(body, f"`{word}`")
+        return ((word, var, rng, body[0]), "bool")
+
+
+def _path_text(path) -> str:
+    root, fields = path
+    return ".".join([root] + list(fields))
+
+
+def read_sequence_law(text: str) -> dict:
+    """A sequence law (conformance/TASK.md "Sequence (`kind sequence`)"); RuleError when the file
+    does not read, with `line <n>: ` first when a line is at fault"""
+    lines = _lines(text)
+    kinds = [(n, ln) for n, ln in lines if _words(ln)[0] == "kind"]
+    if not kinds:
+        raise RuleError("not a sequence law (no `kind sequence` line)")
+    if len(kinds) > 1:
+        raise RuleError(f"line {kinds[1][0]}: a rule law file has exactly one `kind` line")
+    if _words(kinds[0][1]) != ["kind", "sequence"]:
+        raise RuleError(f"line {kinds[0][0]}: not a sequence law (the `kind` line is not `kind sequence`)")
+
+    names: set[str] = set()
+    inputs: list[tuple[str, tuple]] = []
+    over = None
+    rule_lines = []
+    groups: list[tuple[str, list[str]]] = []
+    example = None
+
+    def declare(n, name, what):
+        if not NAME.match(name) or name in RESERVED or name in SEQUENCE_RESERVED:
+            raise RuleError(f"line {n}: `{name}` is not a name ({what})")
+        if name in names:
+            raise RuleError(f"line {n}: `{name}` is declared twice")
+        names.add(name)
+
+    for n, ln in lines:
+        w = _words(ln)
+        head = w[0]
+        if head in PEOPLE or head == "kind":
+            continue
+        if head.startswith("x-"):
+            if not ln.startswith("x-input "):
+                raise RuleError(f"line {n}: `x-input <name> <type>` (one `x-input` keyword, one space)")
+            rest = ln[len("x-input "):]
+            if not rest or rest[0] in WS:
+                raise RuleError(f"line {n}: `x-input <name> <type>` (one `x-input` keyword, one space)")
+            rw = _words(rest)
+            if len(rw) < 2:
+                raise RuleError(f"line {n}: `x-input <name> <type>`")
+            declare(n, rw[0], "input")
+            try:
+                ty = _seq_type(rest[rest.index(rw[0]) + len(rw[0]):])
+            except RuleError as e:
+                raise RuleError(f"line {n}: {e}") from None
+            inputs.append((rw[0], ty))
+            continue
+        if head == "over":
+            if len(w) == 4 and w[2] == "as":
+                inp, var, mn = w[1], w[3], 1
+            elif len(w) == 6 and w[2] == "as" and w[4] == "min":
+                mn = _parse_int_text(w[5])
+                if mn is None or mn < 1:
+                    raise RuleError(f"line {n}: `min <n>`: an integer of at least 1")
+                inp, var = w[1], w[3]
+            else:
+                raise RuleError(f"line {n}: `over <input> as <variable> [min <n>]`")
+            if over is not None:
+                raise RuleError(f"line {n}: a second `over` line")
+            ty = next((t for x, t in inputs if x == inp), None)
+            if ty is None:
+                raise RuleError(f"line {n}: `{inp}` is not an `x-input` declared on an earlier line")
+            if not (ty[0] == "list" and ty[1][0] == "record"):
+                raise RuleError(f"line {n}: `{inp}` is not a `list of record(...)`")
+            declare(n, var, "variable")
+            over = (inp, var, mn)
+        elif head == "rule":
+            if ":" not in ln:
+                raise RuleError(f"line {n}: `rule <label> <hard|soft> [first]: <expression>`")
+            before, _, after = ln.partition(":")
+            bw = _words(before)
+            if len(bw) == 3:
+                label, strength, first = bw[1], bw[2], False
+            elif len(bw) == 4 and bw[3] == "first":
+                label, strength, first = bw[1], bw[2], True
+            else:
+                raise RuleError(f"line {n}: `rule <label> <hard|soft> [first]: <expression>`")
+            if strength not in ("hard", "soft"):
+                raise RuleError(f"line {n}: a rule is `hard` or `soft`")
+            if not NAME.match(label) or label in RESERVED or label in SEQUENCE_RESERVED:
+                raise RuleError(f"line {n}: `{label}` is not a label")
+            if any(r[1] == label for r in rule_lines):
+                raise RuleError(f"line {n}: the label `{label}` is used twice")
+            body = after.strip(WS)
+            if not body:
+                raise RuleError(f"line {n}: a rule has an expression after `:`")
+            rule_lines.append((n, label, strength, first, body))
+        elif head == "group":
+            if ":" not in ln:
+                raise RuleError(f"line {n}: `group <name>: <label> <label>...`")
+            before, _, after = ln.partition(":")
+            bw = _words(before)
+            if len(bw) != 2:
+                raise RuleError(f"line {n}: `group <name>: <label> <label>...`")
+            gname = bw[1]
+            if not NAME.match(gname) or gname in RESERVED or gname in SEQUENCE_RESERVED:
+                raise RuleError(f"line {n}: `{gname}` is not a group name")
+            if any(g[0] == gname for g in groups):
+                raise RuleError(f"line {n}: the group `{gname}` is declared twice")
+            labels = _words(after)
+            if not labels:
+                raise RuleError(f"line {n}: a group names at least one label")
+            for lb in labels:
+                if any(lb in g[1] for g in groups) or labels.count(lb) > 1:
+                    raise RuleError(f"line {n}: the label `{lb}` is in two groups")
+            groups.append((gname, labels))
+        elif head == "example":
+            txt = ln[ln.index("example") + len("example"):].strip(WS)
+            j = _example_json(txt, n) if len(w) > 1 else None
+            if not isinstance(j, dict) or example is not None:
+                raise RuleError(f"line {n}: one `example <JSON object>` line")
+            example = (n, j)
+        else:
+            raise RuleError(f"line {n}: `{head}` is not a line of a sequence law")
+
+    if over is None:
+        raise RuleError("a sequence law has one `over <input> as <variable>` line")
+    if not rule_lines or example is None:
+        raise RuleError("a sequence law has at least one `rule` line and one `example` line")
+    for gname, labels in groups:
+        for lb in labels:
+            if not any(r[1] == lb for r in rule_lines):
+                raise RuleError(f"the group `{gname}` names `{lb}`, which is not a rule")
+
+    seq, elem, mn = over
+    elem_ty = next(t for x, t in inputs if x == seq)[1]
+    scope = [(x, t, False) for x, t in inputs] + [(elem, elem_ty, True)]
+    rules = []
+    for n, label, strength, first, body in rule_lines:
+        try:
+            toks = _seq_tokens(body)
+            if len(toks) > MAX_EXPRESSION_TOKENS:
+                raise RuleError(f"an expression has at most {MAX_EXPRESSION_TOKENS} tokens")
+            e, ty = _SeqParser(toks, scope, names).parse()
+            if ty != "bool":
+                raise RuleError(f"`{label}`: a rule is a boolean, this is {_ety_name(ty)}")
+        except RuleError as err:
+            raise RuleError(f"line {n}: {err}") from None
+        rules.append((label, strength, first, e))
+
+    ex_line, ex = example
+    for x, t in inputs:
+        if x not in ex:
+            raise RuleError(f"line {ex_line}: the example does not hold: no `{x}`")
+        if not _seq_fits(ex[x], t):
+            raise RuleError(f"line {ex_line}: the example does not hold: `{x}` does not have its type")
+    if len(ex[seq]) < mn:
+        raise RuleError(f"line {ex_line}: the example does not hold: `{seq}` has fewer than {mn} elements")
+    return {"kind": "sequence", "inputs": inputs, "sequence": seq, "element": elem, "min": mn,
+            "rules": rules, "groups": groups, "example": ex}

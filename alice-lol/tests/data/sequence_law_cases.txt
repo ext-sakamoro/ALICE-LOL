@@ -1,0 +1,451 @@
+# Accept / refuse cases of the sequence law reader (conformance/TASK.md "Sequence (`kind sequence`)")
+#
+# A case starts with a line `=== <name> | reads` or `=== <name> | refuses | <phrase of the reason>`
+# and runs to the next `===` line; the lines between are the law file. Both readers
+# (alice-lol/tests/sequence_law_oracle.rs and scripts/test_law_rules.py) read this one file, so
+# the grammar is pinned once. Lines of this file starting with `#` before the first case are
+# comments; inside a case, `#` is the law file's own comment.
+
+=== base: two rules in a group, min 2 | reads
+law scene_rules
+kind sequence
+x-input panels list of record(beats: list of text, staging: record(pair_distance: optional number, edge_margin: optional number), notes: list of record(who: text, items: list of text))
+x-input title text
+over panels as p min 2
+rule contact_forward soft: has(p.beats, "contact") implies any q after p: has(q.beats, "reaction")
+rule contact_anywhere hard: has(p.beats, "contact") implies any q except p: has(q.beats, "reaction")
+group causality: contact_forward contact_anywhere
+example {"panels": [{"beats": ["contact"], "staging": {"edge_margin": 0.5}, "notes": []}, {"beats": ["reaction"], "staging": {}, "notes": []}], "title": "x"}
+
+=== nested in over list fields, cross equality, before | reads
+kind sequence
+x-input panels list of record(notes: list of record(who: text, items: list of text))
+over panels as p
+rule origin hard: all c in p.notes: all i in c.items: (any q after p: any d in q.notes: d.who == c.who and has(d.items, i)) implies (any q before p: any d in q.notes: d.who == c.who and has(d.items, i))
+example {"panels": [{"notes": [{"who": "a", "items": ["cup"]}]}]}
+
+=== present and absent on optional fields | reads
+kind sequence
+x-input panels list of record(staging: record(edge_margin: optional number))
+over panels as p
+rule edge soft: present(p.staging.edge_margin) implies any q after p: present(q.staging.edge_margin)
+rule gap soft: absent(p.staging.edge_margin) or present(p.staging.edge_margin)
+example {"panels": [{"staging": {}}]}
+
+=== first: one report per sequence | reads
+kind sequence
+x-input panels list of record(beats: list of text, staging: record(edge_margin: optional number))
+over panels as p min 2
+rule tension soft first: has(p.beats, "contact") implies any q except p: present(q.staging.edge_margin) or present(p.staging.edge_margin)
+example {"panels": [{"beats": ["contact"], "staging": {"edge_margin": 1}}, {"beats": [], "staging": {}}]}
+
+=== empty, not, a scalar input compared with a literal | reads
+kind sequence
+x-input panels list of record(beats: list of text)
+x-input title text
+over panels as p
+rule titled hard: not empty(p.beats) implies title == "x"
+example {"panels": [{"beats": []}], "title": "x"}
+
+=== min absent is 1 | reads
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule some hard: empty(p.beats) or has(p.beats, "a")
+example {"panels": [{"beats": ["a"]}]}
+
+=== all over except and before | reads
+kind sequence
+x-input panels list of record(n: integer)
+over panels as p
+rule rising hard: all q before p: q.n != p.n
+rule other soft: all q except p: q.n != 7 or p.n == 7
+example {"panels": [{"n": 1}, {"n": 2}]}
+
+=== implies is right associative, parentheses and integer literals | reads
+kind sequence
+x-input panels list of record(n: integer, tags: list of text)
+over panels as p
+rule chain hard: has(p.tags, "a") implies has(p.tags, "b") implies p.n == 3
+rule grouped hard: (has(p.tags, "a") implies has(p.tags, "b")) implies (p.n != 4 and not (p.n == 5))
+example {"panels": [{"n": 3, "tags": ["a", "b"]}]}
+
+=== lines for people and comments are not read | reads
+law scene_rules # the name
+claim the rules of a scene
+source a book
+kind sequence
+# a comment line
+x-input panels list of record(beats: list of text)
+over panels as p    # the element
+rule some hard: not empty(p.beats)
+example {"panels": [{"beats": ["a"]}]}
+
+=== a rule outside every group, a group of one | reads
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule a_rule hard: not empty(p.beats)
+rule b_rule soft: has(p.beats, "b")
+group only_a: a_rule
+example {"panels": [{"beats": ["b"]}]}
+
+=== has with a variable of the element type | reads
+kind sequence
+x-input panels list of record(tags: list of text, wanted: text)
+over panels as p
+rule wanted hard: has(p.tags, p.wanted)
+example {"panels": [{"tags": ["x"], "wanted": "x"}]}
+
+=== boolean literals compare | reads
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule tautology hard: (true == true) and (false != true) and not empty(p.beats)
+example {"panels": [{"beats": ["a"]}]}
+
+=== no over line | refuses | one `over
+kind sequence
+x-input panels list of record(beats: list of text)
+rule some hard: true
+example {"panels": []}
+
+=== over names a scalar input | refuses | not a `list of record
+kind sequence
+x-input title text
+x-input panels list of record(beats: list of text)
+over title as p
+rule some hard: true
+example {"panels": [], "title": "x"}
+
+=== over names a list of text | refuses | not a `list of record
+kind sequence
+x-input words list of text
+over words as p
+rule some hard: true
+example {"words": ["a"]}
+
+=== over names an input declared later | refuses | not an `x-input
+kind sequence
+over panels as p
+x-input panels list of record(beats: list of text)
+rule some hard: true
+example {"panels": [{"beats": []}]}
+
+=== a second over line | refuses | second `over`
+kind sequence
+x-input panels list of record(beats: list of text)
+x-input others list of record(beats: list of text)
+over panels as p
+over others as q
+rule some hard: true
+example {"panels": [{"beats": []}], "others": []}
+
+=== min 0 | refuses | at least 1
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p min 0
+rule some hard: true
+example {"panels": []}
+
+=== a field the type does not have | refuses | no field `beat`
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule some hard: empty(p.beat)
+example {"panels": [{"beats": []}]}
+
+=== a field read from a list | refuses | not a record
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule some hard: empty(p.beats.first)
+example {"panels": [{"beats": []}]}
+
+=== an optional field read directly | refuses | optional field
+kind sequence
+x-input panels list of record(staging: record(edge_margin: optional number))
+over panels as p
+rule some hard: p.staging.edge_margin == 1
+example {"panels": [{"staging": {}}]}
+
+=== present on a field that is not optional | refuses | not `optional`
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule some hard: present(p.beats)
+example {"panels": [{"beats": []}]}
+
+=== present through an optional record | refuses | not `optional` (or an earlier one is)
+kind sequence
+x-input panels list of record(staging: optional record(edge_margin: optional number))
+over panels as p
+rule some hard: present(p.staging.edge_margin)
+example {"panels": [{}]}
+
+=== has on a field that is not a list | refuses | not a list
+kind sequence
+x-input panels list of record(who: text)
+over panels as p
+rule some hard: has(p.who, "a")
+example {"panels": [{"who": "a"}]}
+
+=== has with a value of another type | refuses | the value is
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule some hard: has(p.beats, 3)
+example {"panels": [{"beats": []}]}
+
+=== equality of a text and an integer | refuses | values of one type
+kind sequence
+x-input panels list of record(who: text, n: integer)
+over panels as p
+rule some hard: p.who == p.n
+example {"panels": [{"who": "a", "n": 1}]}
+
+=== equality of numbers | refuses | is not compared
+kind sequence
+x-input panels list of record(x: number)
+over panels as p
+rule some hard: p.x == p.x
+example {"panels": [{"x": 1.5}]}
+
+=== equality of lists | refuses | is not compared
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule some hard: p.beats == p.beats
+example {"panels": [{"beats": []}]}
+
+=== after a variable bound by in | refuses | not bound to the sequence
+kind sequence
+x-input panels list of record(notes: list of record(who: text))
+over panels as p
+rule some hard: any d in p.notes: any q after d: true
+example {"panels": [{"notes": []}]}
+
+=== after a variable that is not in scope | refuses | not in scope
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule some hard: any q after r: true
+example {"panels": [{"beats": []}]}
+
+=== a quantifier binding the over variable again | refuses | already bound
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule some hard: any p after p: true
+example {"panels": [{"beats": []}]}
+
+=== a quantifier binding an input's name | refuses | already bound
+kind sequence
+x-input panels list of record(beats: list of text)
+x-input title text
+over panels as p
+rule some hard: any title after p: true
+example {"panels": [{"beats": []}], "title": "x"}
+
+=== a label used twice | refuses | used twice
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule some hard: true
+rule some soft: false
+example {"panels": [{"beats": []}]}
+
+=== a group naming a label that is not a rule | refuses | which is not a rule
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule some hard: true
+group g: some other
+example {"panels": [{"beats": []}]}
+
+=== a label in two groups | refuses | in two groups
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule some hard: true
+group g: some
+group h: some
+example {"panels": [{"beats": []}]}
+
+=== a group declared twice | refuses | declared twice
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule some hard: true
+rule other hard: true
+group g: some
+group g: other
+example {"panels": [{"beats": []}]}
+
+=== no example line | refuses | one `example` line
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule some hard: true
+
+=== an example that is not an object | refuses | one `example <JSON object>`
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule some hard: true
+example [1, 2]
+
+=== an example without an input | refuses | does not hold: no `title`
+kind sequence
+x-input panels list of record(beats: list of text)
+x-input title text
+over panels as p
+rule some hard: true
+example {"panels": [{"beats": []}]}
+
+=== an example whose input does not have its type | refuses | does not have its type
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule some hard: true
+example {"panels": [{"beats": [1]}]}
+
+=== an example with fewer elements than min | refuses | fewer than 2
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p min 2
+rule some hard: true
+example {"panels": [{"beats": []}]}
+
+=== no rule line | refuses | at least one `rule` line
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+example {"panels": [{"beats": []}]}
+
+=== a rule that is not a boolean | refuses | a rule is a boolean
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule some hard: p.beats
+example {"panels": [{"beats": []}]}
+
+=== a line of another kind | refuses | not a line of a sequence law
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+require some: true
+rule other hard: true
+example {"panels": [{"beats": []}]}
+
+=== two kind lines | refuses | exactly one `kind` line
+kind sequence
+kind predicate
+x-input panels list of record(beats: list of text)
+over panels as p
+rule some hard: true
+example {"panels": [{"beats": []}]}
+
+=== another kind | refuses | not a sequence law
+kind predicate
+x-input a integer
+require some: a == 1
+example {"a": 1}
+
+=== a rule without a strength | refuses | `rule <label> <hard|soft> [first]: <expression>`
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule some: true
+example {"panels": [{"beats": []}]}
+
+=== a rule with another strength word | refuses | `hard` or `soft`
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule some strong: true
+example {"panels": [{"beats": []}]}
+
+=== comparisons do not chain | refuses | do not chain
+kind sequence
+x-input panels list of record(n: integer)
+over panels as p
+rule some hard: p.n == p.n == p.n
+example {"panels": [{"n": 1}]}
+
+=== a reserved word as a variable | refuses | not a name
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule some hard: any in after p: true
+example {"panels": [{"beats": []}]}
+
+=== x-input with two spaces | refuses | one space
+kind sequence
+x-input  panels list of record(beats: list of text)
+over panels as p
+rule some hard: true
+example {"panels": [{"beats": []}]}
+
+=== and of a value that is not a boolean | refuses | takes booleans
+kind sequence
+x-input panels list of record(beats: list of text, who: text)
+over panels as p
+rule some hard: p.who and true
+example {"panels": [{"beats": [], "who": "a"}]}
+
+=== empty on a field that is not a list | refuses | not a list
+kind sequence
+x-input panels list of record(who: text)
+over panels as p
+rule some hard: empty(p.who)
+example {"panels": [{"who": "a"}]}
+
+=== an unexpected character | refuses | unexpected
+kind sequence
+x-input panels list of record(n: integer)
+over panels as p
+rule some hard: p.n >= 1
+example {"panels": [{"n": 1}]}
+
+=== in over a field that is not a list | refuses | not a list
+kind sequence
+x-input panels list of record(who: text)
+over panels as p
+rule some hard: any w in p.who: true
+example {"panels": [{"who": "a"}]}
+
+=== a text literal that is not closed | refuses | not closed
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule some hard: has(p.beats, "a)
+example {"panels": [{"beats": []}]}
+
+=== a quantifier whose body is not a boolean | refuses | takes booleans
+kind sequence
+x-input panels list of record(notes: list of record(who: text))
+over panels as p
+rule some hard: any d in p.notes: d.who
+example {"panels": [{"notes": []}]}
+
+=== a quantifier without its colon | refuses | `:` is expected
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule some hard: any q after p has(q.beats, "a")
+example {"panels": [{"beats": []}]}
+
+=== a variable name shadowed inside a body | refuses | already bound
+kind sequence
+x-input panels list of record(notes: list of record(who: text))
+over panels as p
+rule some hard: any q after p: any q in p.notes: true
+example {"panels": [{"notes": []}]}
+
+=== a path to the sequence input itself as a value | refuses | is not compared
+kind sequence
+x-input panels list of record(beats: list of text)
+over panels as p
+rule some hard: panels == panels
+example {"panels": [{"beats": []}]}

@@ -55,10 +55,16 @@ pub use contract::{
     contract_semantics_fingerprints, ContractCondition, ContractLaw, ContractObligation,
     CONTRACT_LAW_KIND,
 };
+mod sequence;
 mod statute;
 pub use memory::{memory_semantics_fingerprints, MemoryLaw, MAX_WEIGHT, MEMORY_LAW_KIND};
 pub use procedure::{
     next_status, procedure_semantics_fingerprints, PROCEDURE_STATUSES, STEP_KINDS,
+};
+pub use sequence::{
+    sequence_law_from_file, Group as SequenceGroup, Lit as SequenceLit, Path as SequencePath,
+    Range as SequenceRange, Rule as SequenceRule, SeqExpr, SequenceLaw, Strength,
+    SEQUENCE_LAW_KIND,
 };
 pub use statute::{
     statute_semantics_fingerprints, ClauseKind, StatuteClause, StatuteLaw, MAX_LEGAL_TIME,
