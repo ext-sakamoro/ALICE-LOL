@@ -167,22 +167,10 @@ impl Rule {
         &self.label
     }
 
-    /// The strength
-    #[must_use]
-    pub const fn strength(&self) -> Strength {
-        self.strength
-    }
-
     /// Whether only the first failing element is reported (`first`)
     #[must_use]
     pub const fn first(&self) -> bool {
         self.first
-    }
-
-    /// The expression
-    #[must_use]
-    pub const fn expr(&self) -> &SeqExpr {
-        &self.expr
     }
 }
 
@@ -198,12 +186,6 @@ impl Group {
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
-    }
-
-    /// The labels of its rules, in the order written
-    #[must_use]
-    pub fn labels(&self) -> &[String] {
-        &self.labels
     }
 }
 
@@ -228,40 +210,16 @@ impl SequenceLaw {
         &self.inputs
     }
 
-    /// The input the `over` line names as the sequence
-    #[must_use]
-    pub fn sequence(&self) -> &str {
-        &self.sequence
-    }
-
-    /// The variable the rules are evaluated at (`over <input> as <variable>`)
-    #[must_use]
-    pub fn element(&self) -> &str {
-        &self.element
-    }
-
     /// The fewest elements a request must have (`min <n>`, 1 when absent)
     #[must_use]
     pub const fn min(&self) -> u64 {
         self.min
     }
 
-    /// The `rule` lines, in file order
-    #[must_use]
-    pub fn rules(&self) -> &[Rule] {
-        &self.rules
-    }
-
     /// The `group` lines, in file order
     #[must_use]
     pub fn groups(&self) -> &[Group] {
         &self.groups
-    }
-
-    /// The type of the sequence's element (the record type of the `over` input)
-    #[must_use]
-    pub const fn element_type(&self) -> &InputType {
-        &self.element_type
     }
 
     /// The edition this law is in its rule set; `None` without an edition header
@@ -1447,5 +1405,79 @@ impl Parser<'_> {
             }
         };
         Ok((e, ETy::Bool))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The tree of a law written by hand, so the parse is pinned and not only its success (the
+    /// law is the base case of `tests/data/sequence_law_cases.txt`)
+    #[test]
+    fn the_tree_of_the_base_law_is_the_one_written_by_hand() {
+        let law = sequence_law_from_file(
+            "law scene_rules\nkind sequence\n\
+             x-input panels list of record(beats: list of text, staging: record(pair_distance: optional number, edge_margin: optional number), notes: list of record(who: text, items: list of text))\n\
+             x-input title text\n\
+             over panels as p min 2\n\
+             rule contact_forward soft: has(p.beats, \"contact\") implies any q after p: has(q.beats, \"reaction\")\n\
+             rule contact_anywhere hard: has(p.beats, \"contact\") implies any q except p: has(q.beats, \"reaction\")\n\
+             group causality: contact_forward contact_anywhere\n\
+             example {\"panels\": [{\"beats\": [\"contact\"], \"staging\": {\"edge_margin\": 0.5}, \"notes\": []}, {\"beats\": [\"reaction\"], \"staging\": {}, \"notes\": []}], \"title\": \"x\"}\n",
+        )
+        .expect("the base law reads");
+        assert_eq!(law.sequence, "panels");
+        assert_eq!(law.element, "p");
+        assert_eq!(law.min, 2);
+        assert_eq!(law.inputs.len(), 2);
+        assert_eq!(law.inputs[1], ("title".to_owned(), InputType::Text));
+        assert!(matches!(&law.element_type, InputType::Record(fs) if fs.len() == 3));
+        assert_eq!(law.rules.len(), 2);
+        assert_eq!(law.groups.len(), 1);
+        assert_eq!(law.groups[0].name, "causality");
+        assert_eq!(
+            law.groups[0].labels,
+            ["contact_forward", "contact_anywhere"]
+        );
+
+        let path = |root: &str, fields: &[&str]| Path {
+            root: root.to_owned(),
+            fields: fields.iter().map(|f| (*f).to_owned()).collect(),
+        };
+        let has = |root: &str, word: &str| {
+            SeqExpr::Has(
+                path(root, &["beats"]),
+                Box::new(SeqExpr::Lit(Lit::Text(word.to_owned()))),
+            )
+        };
+        let forward = &law.rules[0];
+        assert_eq!(forward.label, "contact_forward");
+        assert_eq!(forward.strength, Strength::Soft);
+        assert!(!forward.first);
+        assert_eq!(
+            forward.expr,
+            SeqExpr::Implies(
+                Box::new(has("p", "contact")),
+                Box::new(SeqExpr::Any {
+                    var: "q".to_owned(),
+                    range: Range::After("p".to_owned()),
+                    body: Box::new(has("q", "reaction")),
+                }),
+            )
+        );
+        let anywhere = &law.rules[1];
+        assert_eq!(anywhere.strength, Strength::Hard);
+        assert_eq!(
+            anywhere.expr,
+            SeqExpr::Implies(
+                Box::new(has("p", "contact")),
+                Box::new(SeqExpr::Any {
+                    var: "q".to_owned(),
+                    range: Range::Except("p".to_owned()),
+                    body: Box::new(has("q", "reaction")),
+                }),
+            )
+        );
     }
 }

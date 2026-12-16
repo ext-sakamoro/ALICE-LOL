@@ -114,6 +114,37 @@ fn memory_semantics() {
     let _ = r::MEMORY_LAW_KIND;
 }
 
+/// 並びの Law (kind sequence) の pin、測り直した指紋、fold と宣言、同梱の場面の法則
+fn sequence_semantics() {
+    use alice_lol::rule_law as r;
+    println!("\n=== 並びの Law (kind sequence) の意味論 ===");
+    for ((name, id), (_, m)) in r::SEQUENCE_SEMANTICS_PINS
+        .iter()
+        .zip(&r::sequence_semantics_fingerprints())
+    {
+        println!("  pin {name}");
+        println!("      {}  測り直し {}", hex(id), hex(m));
+    }
+    println!(
+        "  fold = {}  宣言 = {}",
+        hex(&fold_semantics_pins(r::SEQUENCE_SEMANTICS_PINS)),
+        hex(&r::SEQUENCE_SEMANTICS_ID)
+    );
+    // この crate が同梱する場面の法則: 消費側は写しでなく名前で引く
+    for (name, _) in r::BUNDLED_SEQUENCE_LAWS {
+        let text = r::bundled_sequence_law(name).expect("a bundled law is found by its name");
+        let law = r::sequence_law_from_file(text).expect("a bundled sequence law reads");
+        println!(
+            "  {name}: 入力 {} / 組 {} / min {} / 識別子 {}",
+            law.inputs().len(),
+            law.groups().len(),
+            law.min(),
+            short(&law.law_id())
+        );
+    }
+    let _ = r::SEQUENCE_LAW_KIND;
+}
+
 /// 契約の Law (kind contract) の pin、測り直した指紋、fold と宣言、demo の契約
 fn contract_semantics() {
     use alice_lol::rule_law as r;
@@ -322,6 +353,7 @@ fn main() -> Result<(), ParseError> {
     money_and_statute_semantics();
     contract_semantics();
     memory_semantics();
+    sequence_semantics();
 
     println!("\n=== 同じ Law は同じ名前 ===");
     let law: AuditLaw = parse_law(LAW)?;

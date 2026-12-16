@@ -3,13 +3,12 @@
 //! gives.
 //!
 //! oracle: `tests/data/sequence_law_cases.txt`, the one table of accept / refuse cases both readers
-//! take (`scripts/test_law_rules.py` reads the same file); the tree of one accepted law is written
-//! out by hand below, so the parse is pinned and not only its success
+//! take (`scripts/test_law_rules.py` reads the same file); what a consumer reads of one accepted
+//! law is written out by hand below (the whole tree is pinned by the reader's own unit test), so
+//! the parse is pinned and not only its success
 
 use alice_lol::law_input::InputType;
-use alice_lol::rule_law::{
-    sequence_law_from_file, SeqExpr, SequenceLit, SequencePath, SequenceRange, Strength,
-};
+use alice_lol::rule_law::sequence_law_from_file;
 use std::path::Path;
 
 struct Case {
@@ -74,64 +73,21 @@ fn every_case_of_the_table_reads_or_refuses_as_written() {
 }
 
 #[test]
-fn the_tree_of_the_base_law_is_the_one_written_by_hand() {
+fn what_a_consumer_reads_of_the_base_law_is_written_by_hand() {
     let c = cases()
         .into_iter()
         .find(|c| c.name.starts_with("base:"))
         .expect("the base case");
     let law = sequence_law_from_file(&c.law).expect("the base law reads");
-    assert_eq!(law.sequence(), "panels");
-    assert_eq!(law.element(), "p");
     assert_eq!(law.min(), 2);
     assert_eq!(law.inputs().len(), 2);
     assert_eq!(law.inputs()[1], ("title".to_owned(), InputType::Text));
-    assert!(matches!(law.element_type(), InputType::Record(fs) if fs.len() == 3));
-    assert_eq!(law.rules().len(), 2);
+    assert!(
+        matches!(&law.inputs()[0].1, InputType::List(e) if matches!(**e, InputType::Record(ref fs) if fs.len() == 3))
+    );
     assert_eq!(law.groups().len(), 1);
     assert_eq!(law.groups()[0].name(), "causality");
-    assert_eq!(
-        law.groups()[0].labels(),
-        ["contact_forward", "contact_anywhere"]
-    );
-
-    let path = |root: &str, fields: &[&str]| SequencePath {
-        root: root.to_owned(),
-        fields: fields.iter().map(|f| (*f).to_owned()).collect(),
-    };
-    let has = |root: &str, word: &str| {
-        SeqExpr::Has(
-            path(root, &["beats"]),
-            Box::new(SeqExpr::Lit(SequenceLit::Text(word.to_owned()))),
-        )
-    };
-    let forward = &law.rules()[0];
-    assert_eq!(forward.label(), "contact_forward");
-    assert_eq!(forward.strength(), Strength::Soft);
-    assert!(!forward.first());
-    assert_eq!(
-        *forward.expr(),
-        SeqExpr::Implies(
-            Box::new(has("p", "contact")),
-            Box::new(SeqExpr::Any {
-                var: "q".to_owned(),
-                range: SequenceRange::After("p".to_owned()),
-                body: Box::new(has("q", "reaction")),
-            }),
-        )
-    );
-    let anywhere = &law.rules()[1];
-    assert_eq!(anywhere.strength(), Strength::Hard);
-    assert_eq!(
-        *anywhere.expr(),
-        SeqExpr::Implies(
-            Box::new(has("p", "contact")),
-            Box::new(SeqExpr::Any {
-                var: "q".to_owned(),
-                range: SequenceRange::Except("p".to_owned()),
-                body: Box::new(has("q", "reaction")),
-            }),
-        )
-    );
+    assert!(law.edition().is_none());
 }
 
 fn law_with_rule(expr: &str) -> String {

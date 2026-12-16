@@ -117,6 +117,16 @@ class = "local"
 reason = "only tells which kind a law file is from its kind lines; it carries no Law-bearing value of another crate"
 
 [[entry]]
+path = "alice_lol::rule_law::sequence_law_from_file"
+class = "authoring"
+reason = "reads a sequence law file a person or a model writes (conformance/TASK.md Sequence) as rule_law_from_file does (an edition's header names the semantics it was written against, compared when present) and refuses a file of another kind; the law's identifier is law_id under SEQUENCE_SEMANTICS_ID"
+
+[[entry]]
+path = "alice_lol::rule_law::bundled_sequence_law"
+class = "local"
+reason = "the text is a law name, matched whole against the names of the sequence laws bundled with this crate (no match is None); nothing is parsed from it and the returned law text is read through sequence_law_from_file"
+
+[[entry]]
 path = "alice_lol::print_export::lol_to_3mf"
 class = "authoring"
 reason = "reads LOL source a person or a model writes through parse_declared (a semantics wrapper is compared when present); the path is the destination of a written file (that file's identifier is G8's)"
