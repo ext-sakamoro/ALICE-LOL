@@ -1201,7 +1201,39 @@ def sequence_cases():
     return out
 
 
+ANSWERS = CASES.with_name("sequence_law_answers.txt")
+
+
+def sequence_answers():
+    """(name, law text, request JSON text, expected answer line) of the one answer table both readers take"""
+    laws, out = [], []
+    for line in ANSWERS.read_text(encoding="utf-8").split("\n"):
+        if line.startswith("=== law "):
+            laws.append([line[len("=== law "):].strip(), ""])
+        elif line.startswith("--- "):
+            name, request, expected = [x.strip() for x in line[4:].split("|", 2)]
+            out.append((f"{laws[-1][0]}: {name}", laws[-1][1], request, expected))
+        elif line.startswith("#"):
+            continue
+        elif laws:
+            laws[-1][1] += line + "\n"
+    return out
+
+
 class Sequence(unittest.TestCase):
+    def test_every_answer_of_the_table_is_the_one_written_by_hand(self):
+        compared = 0
+        for name, law_text, request, expected in sequence_answers():
+            law = R.read_sequence_law(law_text)
+            kind, val = R.respond(law, json.loads(request))
+            # the wire form of TASK.md (R.wire_line is the arithmetic probe's and refuses request errors)
+            got = ('{"outputs": ' + R._wire_json(val) + "}" if kind == "outputs"
+                   else '{"rejected": ""}' if kind == "rejected" else '{"error": ""}')
+            self.assertEqual(got, expected, name)
+            compared += 1
+        print(f"sequence law answers: {compared} compared", file=sys.stderr)
+        self.assertGreaterEqual(compared, 15)
+
     def test_every_case_of_the_table_reads_or_refuses_as_written(self):
         reads = refuses = 0
         for name, law, phrase in sequence_cases():
@@ -1240,18 +1272,18 @@ class Sequence(unittest.TestCase):
         def law(expr):
             return ("kind sequence\nx-input panels list of record(beats: list of text)\nover panels as p\n"
                     f"rule some hard: {expr}\nexample {{\"panels\": [{{\"beats\": []}}]}}\n")
-        at = " and ".join(["true"] * 128)  # 255 tokens; each `not` is one more
-        R.read_sequence_law(law("not " + at))
+        at = " and ".join(["true"] * 127)  # 253 tokens; `not false and` is 3 more, `not not true and` 4
+        R.read_sequence_law(law("not false and " + at))
         with self.assertRaises(R.RuleError) as cm:
-            R.read_sequence_law(law("not not " + at))
+            R.read_sequence_law(law("not not true and " + at))
         self.assertIn("at most 256 tokens", str(cm.exception))
         R.read_sequence_law(law("(" * 64 + "true" + ")" * 64))
         with self.assertRaises(R.RuleError) as cm:
             R.read_sequence_law(law("(" * 65 + "true" + ")" * 65))
         self.assertIn("at most 64 levels", str(cm.exception))
-        R.read_sequence_law(law("(" * 63 + "any q after p: true" + ")" * 63))
+        R.read_sequence_law(law("(" * 63 + "all q after p: true" + ")" * 63))
         with self.assertRaises(R.RuleError) as cm:
-            R.read_sequence_law(law("(" * 64 + "any q after p: true" + ")" * 64))
+            R.read_sequence_law(law("(" * 64 + "all q after p: true" + ")" * 64))
         self.assertIn("at most 64 levels", str(cm.exception))
 
 

@@ -1,0 +1,14 @@
+law story_beats
+kind sequence
+claim a question raised by a beat is answered by a later beat, a payoff has a setup before it, one pause per scene
+source the rules of a scene over its beats in reading order
+x-input beats list of record(kind: text, tags: list of text, pause: optional integer)
+over beats as b min 2
+rule answered soft: has(b.tags, "question") implies any c after b: has(c.tags, "answer")
+rule anywhere hard: has(b.tags, "question") implies any c except b: has(c.tags, "answer")
+group question: answered anywhere
+rule set_up hard: b.kind == "payoff" implies any c before b: c.kind == "setup"
+rule one_pause soft first: present(b.pause) implies all c after b: absent(c.pause)
+rule tagged hard: not empty(b.tags) or b.kind == "beat"
+rule every_tag_text hard: all t in b.tags: t != ""
+example {"beats": [{"kind": "setup", "tags": ["question"]}, {"kind": "payoff", "tags": ["answer"], "pause": 2}]}

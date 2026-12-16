@@ -142,12 +142,13 @@ fn law_with_rule(expr: &str) -> String {
 
 #[test]
 fn the_token_and_depth_limits_hold_exactly() {
-    // 256 tokens read, 257 do not: `true and true ...` has 2k - 1 tokens, each `not` one more
-    let at = (1..=128).map(|_| "true").collect::<Vec<_>>().join(" and ");
-    let exact = format!("not {at}");
+    // 256 tokens read, 257 do not: `true and true ...` has 2k - 1 tokens; `not false` in place of
+    // the first `true` is one more, `not not true` two more (the rule stays true on the example)
+    let at = (1..=127).map(|_| "true").collect::<Vec<_>>().join(" and ");
+    let exact = format!("not false and {at}");
     assert_eq!(exact.split_whitespace().count(), 256);
     assert!(sequence_law_from_file(&law_with_rule(&exact)).is_ok());
-    let over = format!("not not {at}");
+    let over = format!("not not true and {at}");
     assert_eq!(over.split_whitespace().count(), 257);
     let e = sequence_law_from_file(&law_with_rule(&over)).unwrap_err();
     assert!(e.reason.contains("at most 256 tokens"), "{e}");
@@ -158,7 +159,8 @@ fn the_token_and_depth_limits_hold_exactly() {
     let e = sequence_law_from_file(&law_with_rule(&deep(65))).unwrap_err();
     assert!(e.reason.contains("at most 64 levels"), "{e}");
     // a quantifier is one level too: 63 parentheses around one quantifier read, 64 do not
-    let q_in = |n: usize| format!("{}any q after p: true{}", "(".repeat(n), ")".repeat(n));
+    // (`all` over the empty range after the one element holds, so the example holds)
+    let q_in = |n: usize| format!("{}all q after p: true{}", "(".repeat(n), ")".repeat(n));
     assert!(sequence_law_from_file(&law_with_rule(&q_in(63))).is_ok());
     let e = sequence_law_from_file(&law_with_rule(&q_in(64))).unwrap_err();
     assert!(e.reason.contains("at most 64 levels"), "{e}");
@@ -175,4 +177,89 @@ fn the_reason_names_the_line() {
     let e = sequence_law_from_file(law).unwrap_err();
     assert_eq!(e.line, 4, "{e}");
     assert!(e.reason.contains("no field `beat`"), "{e}");
+}
+
+fn hex(b: [u8; 32]) -> String {
+    use std::fmt::Write as _;
+    b.iter().fold(String::new(), |mut s, x| {
+        let _ = write!(s, "{x:02x}");
+        s
+    })
+}
+
+#[test]
+fn the_sequence_semantics_are_their_own_and_measured() {
+    use alice_lol::law_id::fold_semantics_pins;
+    use alice_lol::rule_law::{
+        sequence_semantics_fingerprints, RULE_SEMANTICS_ID, SEQUENCE_SEMANTICS_ID,
+        SEQUENCE_SEMANTICS_PINS,
+    };
+    // the sequence kind has its own semantics, not the rule kinds' expressions
+    assert_ne!(SEQUENCE_SEMANTICS_ID, RULE_SEMANTICS_ID);
+    let measured = sequence_semantics_fingerprints();
+    assert_eq!(measured.len(), SEQUENCE_SEMANTICS_PINS.len());
+    for ((name, pinned), (m_name, m)) in SEQUENCE_SEMANTICS_PINS.iter().zip(&measured) {
+        assert_eq!(name, m_name);
+        assert_eq!(
+            hex(*m),
+            hex(*pinned),
+            "pin `{name}` is not the measured behaviour"
+        );
+    }
+    assert_eq!(
+        hex(fold_semantics_pins(SEQUENCE_SEMANTICS_PINS)),
+        hex(SEQUENCE_SEMANTICS_ID)
+    );
+}
+
+/// `(law name, law text, request JSON, expected answer line)` of `tests/data/sequence_law_answers.txt`
+fn answer_cases() -> Vec<(String, String, String, String)> {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/sequence_law_answers.txt");
+    let text = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+    let mut laws: Vec<(String, String)> = Vec::new();
+    let mut out = Vec::new();
+    for line in text.lines() {
+        if let Some(name) = line.strip_prefix("=== law ") {
+            laws.push((name.trim().to_owned(), String::new()));
+        } else if let Some(rest) = line.strip_prefix("--- ") {
+            let parts: Vec<&str> = rest.splitn(3, '|').map(str::trim).collect();
+            let [name, request, expected] = parts.as_slice() else {
+                panic!("answer line `{line}`");
+            };
+            let (law_name, law) = laws.last().expect("a law before the first request");
+            out.push((
+                format!("{law_name}: {name}"),
+                law.clone(),
+                (*request).to_owned(),
+                (*expected).to_owned(),
+            ));
+        } else if line.starts_with('#') {
+            // a comment of the table
+        } else if let Some((_, law)) = laws.last_mut() {
+            law.push_str(line);
+            law.push('\n');
+        }
+    }
+    out
+}
+
+#[test]
+fn every_answer_of_the_table_is_the_one_written_by_hand() {
+    use alice_lol::law_input::parse_json;
+    use alice_lol::rule_law::wire_line;
+    let cases = answer_cases();
+    let mut wrong = Vec::new();
+    let mut compared = 0usize;
+    for (name, law, request, expected) in &cases {
+        let law = sequence_law_from_file(law).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let req = parse_json(request).unwrap_or_else(|e| panic!("{name}: request JSON: {e}"));
+        let got = wire_line(&law.respond(&req));
+        compared += 1;
+        if got != *expected {
+            wrong.push(format!("{name}:\n  expected {expected}\n  got      {got}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    println!("sequence law answers: {compared} compared");
+    assert!(compared >= 15, "only {compared} answers compared");
 }

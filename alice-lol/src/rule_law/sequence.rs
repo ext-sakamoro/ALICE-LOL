@@ -14,14 +14,15 @@
 //! reader keeps the expressions as they were written so that the answer and the identifier are
 //! computed from the same tree.
 
+use alice_zip::law_id::LawIdHasher;
+
 use super::{
-    err, integer_text, is_name, json_scan, lines, rest_after, words, RuleLawError,
-    MAX_EXPRESSION_DEPTH, MAX_EXPRESSION_TOKENS, MAX_JSON_DEPTH, MAX_NUMERAL_CHARS, PEOPLE,
+    digest_answers, err, integer_text, is_name, json_scan, law_id_start, lines, rest_after,
+    rule_law_from_file, words, Answer, Edition, RuleLaw, RuleLawError, MAX_EXPRESSION_DEPTH,
+    MAX_EXPRESSION_TOKENS, MAX_JSON_DEPTH, MAX_NUMERAL_CHARS, PEOPLE, SEQUENCE_LAW_KIND,
+    SEQUENCE_SEMANTICS_ID, SEQUENCE_SEMANTICS_PINS,
 };
 use crate::law_input::{parse_json, Field, InputType, Json};
-
-/// The kind tag of a sequence law (the identifier's kind, as `PREDICATE_LAW_KIND` for a predicate)
-pub const SEQUENCE_LAW_KIND: &[u8] = b"lol.law.sequence/v1";
 
 /// The words of a sequence law that are not names (conformance/TASK.md "Sequence", "Names")
 const SEQUENCE_RESERVED: &[&str] = &[
@@ -45,6 +46,14 @@ impl Strength {
         match self {
             Self::Hard => "hard",
             Self::Soft => "soft",
+        }
+    }
+
+    /// `hard` is stronger than `soft` (a group reports the stronger)
+    const fn rank(self) -> u8 {
+        match self {
+            Self::Hard => 2,
+            Self::Soft => 1,
         }
     }
 }
@@ -198,9 +207,10 @@ impl Group {
     }
 }
 
-/// A sequence law, read from its file
-#[derive(Debug, Clone, PartialEq)]
+/// A sequence law, read from its file (the `example` is checked when the file is read and not kept)
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SequenceLaw {
+    edition: Option<Edition>,
     inputs: Vec<(String, InputType)>,
     sequence: String,
     element: String,
@@ -209,7 +219,6 @@ pub struct SequenceLaw {
     min: u64,
     rules: Vec<Rule>,
     groups: Vec<Group>,
-    example: Json,
 }
 
 impl SequenceLaw {
@@ -249,17 +258,373 @@ impl SequenceLaw {
         &self.groups
     }
 
-    /// The `example` line's JSON object
-    #[must_use]
-    pub const fn example(&self) -> &Json {
-        &self.example
-    }
-
     /// The type of the sequence's element (the record type of the `over` input)
     #[must_use]
     pub const fn element_type(&self) -> &InputType {
         &self.element_type
     }
+
+    /// The edition this law is in its rule set; `None` without an edition header
+    #[must_use]
+    pub const fn edition(&self) -> Option<&Edition> {
+        self.edition.as_ref()
+    }
+
+    /// The answer to a request (conformance/TASK.md "Sequence", "The answer")
+    ///
+    /// A request without one of the `x-input` keys is an error of the request. An input that
+    /// does not have its type, or a sequence with fewer than `min` elements, makes the law
+    /// undecided (`compared` 0, `violations` null): a sequence law never rejects
+    #[must_use]
+    pub fn respond(&self, inp: &Json) -> Answer {
+        if let Some((name, _)) = self.inputs.iter().find(|(n, _)| inp.get(n).is_none()) {
+            return Answer::RequestError(format!("{name} missing"));
+        }
+        let undecided = |why: String| {
+            Answer::Outputs(Json::Object(vec![
+                ("compared".to_owned(), Json::Number(0.0)),
+                ("violations".to_owned(), Json::Null),
+                ("undecided".to_owned(), Json::Text(why)),
+            ]))
+        };
+        for (name, ty) in &self.inputs {
+            if !inp.get(name).is_some_and(|v| ty.matches(v)) {
+                return undecided(format!("`{name}` does not have its type"));
+            }
+        }
+        let seq: &[Json] = match inp.get(&self.sequence) {
+            Some(Json::Array(xs)) => xs,
+            _ => return undecided(format!("`{}` is not a list", self.sequence)),
+        };
+        if (seq.len() as u64) < self.min {
+            return undecided(format!(
+                "`{}` has fewer than {} elements",
+                self.sequence, self.min
+            ));
+        }
+        // the group of each rule (by index), and whether a `first` rule has reported
+        let group_of: Vec<Option<usize>> = self
+            .rules
+            .iter()
+            .map(|r| self.groups.iter().position(|g| g.labels.contains(&r.label)))
+            .collect();
+        let mut fired = vec![false; self.rules.len()];
+        let mut violations: Vec<Json> = Vec::new();
+        for (i, el) in seq.iter().enumerate() {
+            let mut ev = Eval {
+                seq,
+                bindings: self
+                    .inputs
+                    .iter()
+                    .filter_map(|(n, _)| inp.get(n).map(|v| (n.as_str(), v, None)))
+                    .chain(std::iter::once((self.element.as_str(), el, Some(i))))
+                    .collect(),
+            };
+            let fails: Vec<bool> = self
+                .rules
+                .iter()
+                .enumerate()
+                .map(|(j, r)| !((r.first && fired[j]) || ev.truth(&r.expr)))
+                .collect();
+            let mut done = vec![false; self.groups.len()];
+            for (j, r) in self.rules.iter().enumerate() {
+                let (name, strength) = match group_of[j] {
+                    None => {
+                        if !fails[j] {
+                            continue;
+                        }
+                        (r.label.as_str(), r.strength)
+                    }
+                    Some(g) => {
+                        if done[g] {
+                            continue;
+                        }
+                        done[g] = true;
+                        let worst = self
+                            .rules
+                            .iter()
+                            .enumerate()
+                            .filter(|(k, x)| fails[*k] && self.groups[g].labels.contains(&x.label))
+                            .map(|(_, x)| x.strength)
+                            .max_by_key(|st| st.rank());
+                        let Some(st) = worst else { continue };
+                        (self.groups[g].name.as_str(), st)
+                    }
+                };
+                violations.push(Json::Text(format!("{i} {name} {}", strength.word())));
+            }
+            for (j, r) in self.rules.iter().enumerate() {
+                if r.first && fails[j] {
+                    fired[j] = true;
+                }
+            }
+        }
+        #[allow(clippy::cast_precision_loss, reason = "the length of a JSON array")]
+        let compared = seq.len() as f64;
+        Answer::Outputs(Json::Object(vec![
+            ("compared".to_owned(), Json::Number(compared)),
+            ("violations".to_owned(), Json::Array(violations)),
+            ("undecided".to_owned(), Json::Null),
+        ]))
+    }
+
+    /// The identifier of the law (the module doc of `rule_law`): the kind tag, the semantics, the
+    /// edition, the inputs with their types, the `over` line, the rules and the groups
+    #[must_use]
+    pub fn law_id(&self) -> [u8; 32] {
+        let mut h = law_id_start(
+            SEQUENCE_LAW_KIND,
+            "sequence",
+            &SEQUENCE_SEMANTICS_ID,
+            self.edition.as_ref(),
+        );
+        h = h.str("inputs").u64(self.inputs.len() as u64);
+        for (n, ty) in &self.inputs {
+            h = h.str(n).str(&ty.canonical());
+        }
+        h = h
+            .str("over")
+            .str(&self.sequence)
+            .str(&self.element)
+            .u64(self.min);
+        h = h.str("rules").u64(self.rules.len() as u64);
+        for r in &self.rules {
+            h = r.expr.hash(
+                h.str(&r.label)
+                    .str(r.strength.word())
+                    .u32(u32::from(r.first)),
+            );
+        }
+        h = h.str("groups").u64(self.groups.len() as u64);
+        for g in &self.groups {
+            h = h.str(&g.name).u64(g.labels.len() as u64);
+            for lb in &g.labels {
+                h = h.str(lb);
+            }
+        }
+        h.finish()
+    }
+}
+
+impl Path {
+    fn hash(&self, h: LawIdHasher) -> LawIdHasher {
+        let mut h = h.str(&self.root).u64(self.fields.len() as u64);
+        for f in &self.fields {
+            h = h.str(f);
+        }
+        h
+    }
+}
+
+impl SeqExpr {
+    /// The expression folded into the identifier, as written (a tag per form)
+    fn hash(&self, h: LawIdHasher) -> LawIdHasher {
+        match self {
+            Self::Lit(Lit::Text(t)) => h.str("text").str(t),
+            #[allow(clippy::cast_sign_loss, reason = "a literal is digits, never negative")]
+            Self::Lit(Lit::Int(i)) => h.str("int").u64(*i as u64),
+            Self::Lit(Lit::Bool(b)) => h.str("bool").u32(u32::from(*b)),
+            Self::Path(p) => p.hash(h.str("path")),
+            Self::Present(p) => p.hash(h.str("present")),
+            Self::Absent(p) => p.hash(h.str("absent")),
+            Self::Empty(p) => p.hash(h.str("empty")),
+            Self::Has(p, v) => v.hash(p.hash(h.str("has"))),
+            Self::Eq(a, b) => b.hash(a.hash(h.str("=="))),
+            Self::Ne(a, b) => b.hash(a.hash(h.str("!="))),
+            Self::Not(a) => a.hash(h.str("not")),
+            Self::And(a, b) => b.hash(a.hash(h.str("and"))),
+            Self::Or(a, b) => b.hash(a.hash(h.str("or"))),
+            Self::Implies(a, b) => b.hash(a.hash(h.str("implies"))),
+            Self::Any { var, range, body } => body.hash(range.hash(h.str("any").str(var))),
+            Self::All { var, range, body } => body.hash(range.hash(h.str("all").str(var))),
+        }
+    }
+}
+
+impl Range {
+    fn hash(&self, h: LawIdHasher) -> LawIdHasher {
+        match self {
+            Self::After(u) => h.str("after").str(u),
+            Self::Before(u) => h.str("before").str(u),
+            Self::Except(u) => h.str("except").str(u),
+            Self::In(p) => p.hash(h.str("in")),
+        }
+    }
+}
+
+// ------------------------------------------------------------------ evaluation
+
+/// A scalar a comparison sees: the text, the number or the boolean of a JSON value or a literal
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Scalar<'a> {
+    Text(&'a str),
+    Num(f64),
+    Bool(bool),
+}
+
+impl<'a> Scalar<'a> {
+    fn of(v: &'a Json) -> Option<Self> {
+        match v {
+            Json::Text(t) => Some(Self::Text(t)),
+            Json::Number(x) => Some(Self::Num(*x)),
+            Json::Bool(b) => Some(Self::Bool(*b)),
+            Json::Null | Json::Array(_) | Json::Object(_) => None,
+        }
+    }
+}
+
+/// The values in scope while a rule is evaluated at one element: `(name, value, position in the
+/// sequence when the name is bound to an element of it)`
+struct Eval<'a> {
+    seq: &'a [Json],
+    bindings: Vec<(&'a str, &'a Json, Option<usize>)>,
+}
+
+impl<'a> Eval<'a> {
+    fn lookup(&self, root: &str) -> Option<(&'a Json, Option<usize>)> {
+        self.bindings
+            .iter()
+            .rev()
+            .find(|(n, _, _)| *n == root)
+            .map(|(_, v, i)| (*v, *i))
+    }
+
+    /// The value a path reads; `None` when an optional field is absent (or the root is not bound)
+    fn path(&self, p: &Path) -> Option<&'a Json> {
+        let (mut v, _) = self.lookup(&p.root)?;
+        for f in &p.fields {
+            v = v.get(f)?;
+        }
+        Some(v)
+    }
+
+    fn scalar(&mut self, e: &'a SeqExpr) -> Option<Scalar<'a>> {
+        match e {
+            SeqExpr::Lit(Lit::Text(t)) => Some(Scalar::Text(t)),
+            #[allow(clippy::cast_precision_loss, reason = "a literal is at most 2^53 - 1")]
+            SeqExpr::Lit(Lit::Int(i)) => Some(Scalar::Num(*i as f64)),
+            SeqExpr::Lit(Lit::Bool(b)) => Some(Scalar::Bool(*b)),
+            SeqExpr::Path(p) => self.path(p).and_then(Scalar::of),
+            other => Some(Scalar::Bool(self.truth(other))),
+        }
+    }
+
+    /// The elements of a range, each with its position in the sequence (none for a list field)
+    fn range(&self, r: &Range) -> Vec<(&'a Json, Option<usize>)> {
+        match r {
+            Range::After(u) | Range::Before(u) | Range::Except(u) => {
+                let Some((_, Some(at))) = self.lookup(u) else {
+                    return Vec::new();
+                };
+                self.seq
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| match r {
+                        Range::After(_) => *i > at,
+                        Range::Before(_) => *i < at,
+                        _ => *i != at,
+                    })
+                    .map(|(i, v)| (v, Some(i)))
+                    .collect()
+            }
+            Range::In(p) => match self.path(p) {
+                Some(Json::Array(xs)) => xs.iter().map(|v| (v, None)).collect(),
+                _ => Vec::new(),
+            },
+        }
+    }
+
+    fn quantify(&mut self, var: &'a str, r: &'a Range, body: &'a SeqExpr, any: bool) -> bool {
+        for (v, i) in self.range(r) {
+            self.bindings.push((var, v, i));
+            let holds = self.truth(body);
+            self.bindings.pop();
+            if holds == any {
+                return any;
+            }
+        }
+        !any
+    }
+
+    /// Whether a boolean expression holds (the reader typed it as a boolean)
+    fn truth(&mut self, e: &'a SeqExpr) -> bool {
+        match e {
+            SeqExpr::Lit(Lit::Bool(b)) => *b,
+            SeqExpr::Lit(Lit::Text(_) | Lit::Int(_)) => false,
+            SeqExpr::Path(p) => matches!(self.path(p), Some(Json::Bool(true))),
+            SeqExpr::Present(p) => self.path(p).is_some(),
+            SeqExpr::Absent(p) => self.path(p).is_none(),
+            SeqExpr::Empty(p) => matches!(self.path(p), Some(Json::Array(xs)) if xs.is_empty()),
+            SeqExpr::Has(p, v) => {
+                let Some(Json::Array(xs)) = self.path(p) else {
+                    return false;
+                };
+                let Some(w) = self.scalar(v) else {
+                    return false;
+                };
+                xs.iter().any(|x| Scalar::of(x) == Some(w))
+            }
+            SeqExpr::Eq(a, b) => {
+                let (a, b) = (self.scalar(a), self.scalar(b));
+                a.is_some() && a == b
+            }
+            SeqExpr::Ne(a, b) => {
+                let (a, b) = (self.scalar(a), self.scalar(b));
+                !(a.is_some() && a == b)
+            }
+            SeqExpr::Not(a) => !self.truth(a),
+            SeqExpr::And(a, b) => self.truth(a) && self.truth(b),
+            SeqExpr::Or(a, b) => self.truth(a) || self.truth(b),
+            SeqExpr::Implies(a, b) => !self.truth(a) || self.truth(b),
+            SeqExpr::Any { var, range, body } => self.quantify(var, range, body, true),
+            SeqExpr::All { var, range, body } => self.quantify(var, range, body, false),
+        }
+    }
+}
+
+/// The measured value of the pin of [`SEQUENCE_SEMANTICS_PINS`]
+///
+/// The answers of a law that reaches every part of the meaning: ranges at both ends, an empty
+/// list field, a group with a soft and a hard rule, a `first` rule, an undecided request and an
+/// error of the request
+#[must_use]
+pub fn sequence_semantics_fingerprints() -> Vec<(&'static str, [u8; 32])> {
+    let measured = digest_answers(
+        "kind sequence\nx-input beats list of record(kind: text, tags: list of text, pause: optional integer)\n\
+         over beats as b min 2\n\
+         rule answered soft: has(b.tags, \"question\") implies any c after b: has(c.tags, \"answer\")\n\
+         rule anywhere hard: has(b.tags, \"question\") implies any c except b: has(c.tags, \"answer\")\n\
+         group question: answered anywhere\n\
+         rule set_up hard: b.kind == \"payoff\" implies any c before b: c.kind == \"setup\"\n\
+         rule one_pause soft first: present(b.pause) implies all c after b: absent(c.pause)\n\
+         rule tagged hard: not empty(b.tags) or b.kind == \"beat\"\n\
+         rule every_tag_text hard: all t in b.tags: t != \"\"\n\
+         example {\"beats\": [{\"kind\": \"setup\", \"tags\": [\"question\"]}, {\"kind\": \"payoff\", \"tags\": [\"answer\"], \"pause\": 2}]}\n",
+        &[
+            // the example: no violation
+            r#"{"beats": [{"kind": "setup", "tags": ["question"]}, {"kind": "payoff", "tags": ["answer"], "pause": 2}]}"#,
+            // the answer only before the question: soft (after is empty at the last element), the
+            // payoff first: before is empty
+            r#"{"beats": [{"kind": "payoff", "tags": ["answer"]}, {"kind": "setup", "tags": ["question"]}]}"#,
+            // no answer anywhere: hard, the group reports once
+            r#"{"beats": [{"kind": "setup", "tags": ["question"]}, {"kind": "beat", "tags": []}]}"#,
+            // except leaves the element out: a question that is its own answer is not answered
+            r#"{"beats": [{"kind": "setup", "tags": ["question", "answer"]}, {"kind": "beat", "tags": []}]}"#,
+            // first: two pauses report at the first only; an empty tag list satisfies all
+            r#"{"beats": [{"kind": "beat", "tags": [], "pause": 1}, {"kind": "beat", "tags": [], "pause": 1}, {"kind": "beat", "tags": [], "pause": 1}]}"#,
+            // an empty text in a list field: all over the list fails
+            r#"{"beats": [{"kind": "setup", "tags": [""]}, {"kind": "setup", "tags": ["x"]}]}"#,
+            // undecided: fewer than min, a wrong type, a null for an optional field
+            r#"{"beats": [{"kind": "setup", "tags": []}]}"#,
+            r#"{"beats": [{"kind": 1, "tags": []}, {"kind": "setup", "tags": []}]}"#,
+            r#"{"beats": [{"kind": "setup", "tags": [], "pause": null}, {"kind": "setup", "tags": []}]}"#,
+            // keys the declaration does not name are ignored
+            r#"{"beats": [{"kind": "setup", "tags": [], "extra": 1}, {"kind": "setup", "tags": []}], "other": true}"#,
+            // an error of the request
+            r#"{"other": 1}"#,
+        ],
+    );
+    vec![(SEQUENCE_SEMANTICS_PINS[0].0, measured)]
 }
 
 /// Reads a sequence law file
@@ -273,19 +638,20 @@ impl SequenceLaw {
 /// elements in the sequence
 pub fn sequence_law_from_file(text: &str) -> Result<SequenceLaw, RuleLawError> {
     let ls = lines(text)?;
-    let kinds: Vec<&(usize, &str)> = ls.iter().filter(|(_, l)| words(l)[0].0 == "kind").collect();
-    match kinds.as_slice() {
-        [(_, l)] if words(l).len() == 2 && words(l)[1].0 == "sequence" => {}
-        [(n, _)] => {
-            return Err(err(
-                *n,
-                "not a sequence law (the `kind` line is not `kind sequence`)",
-            ))
-        }
-        [] => return Err(err(0, "not a sequence law (no `kind sequence` line)")),
-        [_, (n, _), ..] => return Err(err(*n, "a rule law file has exactly one `kind` line")),
+    let is_kind = |l: &str| {
+        let w = words(l);
+        w.len() == 2 && w[0].0 == "kind" && w[1].0 == "sequence"
+    };
+    if !ls.iter().any(|(_, l)| is_kind(l)) {
+        return Err(err(0, "not a sequence law (no `kind sequence` line)"));
     }
-    read_sequence(&ls)
+    match rule_law_from_file(text)? {
+        RuleLaw::Sequence(s) => Ok(s),
+        other => Err(err(
+            0,
+            format!("not a sequence law (read as {:?})", other.kind()),
+        )),
+    }
 }
 
 /// A name in scope while an expression is typed
@@ -298,8 +664,12 @@ struct Bound {
     in_sequence: bool,
 }
 
+/// Reads the body of a sequence law (the lines after the edition header)
 #[allow(clippy::too_many_lines)]
-fn read_sequence(ls: &[(usize, &str)]) -> Result<SequenceLaw, RuleLawError> {
+pub(super) fn read_sequence(
+    ls: &[(usize, &str)],
+    edition: Option<Edition>,
+) -> Result<SequenceLaw, RuleLawError> {
     let mut names: Vec<String> = Vec::new();
     let mut inputs: Vec<(String, InputType)> = Vec::new();
     let mut over: Option<(usize, String, String, u64, InputType)> = None;
@@ -549,6 +919,7 @@ fn read_sequence(ls: &[(usize, &str)]) -> Result<SequenceLaw, RuleLawError> {
     }
 
     let law = SequenceLaw {
+        edition,
         inputs,
         sequence,
         element,
@@ -556,27 +927,32 @@ fn read_sequence(ls: &[(usize, &str)]) -> Result<SequenceLaw, RuleLawError> {
         min,
         rules,
         groups,
-        example: ex,
     };
-    if let Err(why) = law.example_has_the_inputs() {
+    if let Err(why) = law.example_has_the_inputs(&ex) {
         return Err(err(ex_line, format!("the example does not hold: {why}")));
     }
-    Ok(law)
+    match law.respond(&ex) {
+        Answer::Outputs(o) if o.get("violations") == Some(&Json::Array(Vec::new())) => Ok(law),
+        _ => Err(err(
+            ex_line,
+            "the example does not hold: a rule fails on it",
+        )),
+    }
 }
 
 impl SequenceLaw {
     /// Whether the example gives every input with its type and at least `min` elements (the
     /// shape of a request the law decides; whether the rules hold on it is the evaluation's part)
-    fn example_has_the_inputs(&self) -> Result<(), String> {
+    fn example_has_the_inputs(&self, example: &Json) -> Result<(), String> {
         for (name, ty) in &self.inputs {
-            let Some(v) = self.example.get(name) else {
+            let Some(v) = example.get(name) else {
                 return Err(format!("no `{name}`"));
             };
             if !ty.matches(v) {
                 return Err(format!("`{name}` does not have its type"));
             }
         }
-        match self.example.get(&self.sequence) {
+        match example.get(&self.sequence) {
             Some(Json::Array(xs)) if xs.len() as u64 >= self.min => Ok(()),
             _ => Err(format!(
                 "`{}` has fewer than {} elements",

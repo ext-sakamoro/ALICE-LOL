@@ -1,0 +1,79 @@
+# Answers of sequence laws (conformance/TASK.md "Sequence (`kind sequence`)", "The answer"), written
+# by hand from the contract, not from either reader. Both readers (alice-lol/tests/sequence_law_oracle.rs
+# and scripts/test_law_rules.py) evaluate every case and compare the answer line byte for byte.
+#
+# A block `=== law <name>` holds a law file up to the next `===` line; a line
+# `--- <name> | <request JSON> | <expected answer line>` is one request to the law named
+# last (the answer line is the wire form: `{"outputs": {...}}`, `{"rejected": ""}` or `{"error": ""}`).
+
+=== law beats
+kind sequence
+x-input beats list of record(kind: text, tags: list of text, pause: optional integer)
+over beats as b min 2
+rule answered soft: has(b.tags, "question") implies any c after b: has(c.tags, "answer")
+rule anywhere hard: has(b.tags, "question") implies any c except b: has(c.tags, "answer")
+group question: answered anywhere
+rule set_up hard: b.kind == "payoff" implies any c before b: c.kind == "setup"
+rule one_pause soft first: present(b.pause) implies all c after b: absent(c.pause)
+rule tagged hard: not empty(b.tags) or b.kind == "beat"
+rule every_tag_text hard: all t in b.tags: t != ""
+example {"beats": [{"kind": "setup", "tags": ["question"]}, {"kind": "payoff", "tags": ["answer"], "pause": 2}]}
+
+# the example holds: every rule true at both elements
+--- example | {"beats": [{"kind": "setup", "tags": ["question"]}, {"kind": "payoff", "tags": ["answer"], "pause": 2}]} | {"outputs": {"compared": 2, "violations": [], "undecided": null}}
+# after the last element is empty: `answered` (soft) fails at 1, `anywhere` holds (the answer is before), the group reports soft once
+# before the first element is empty: `set_up` fails at 0 (hard)
+--- answer before the question, payoff first | {"beats": [{"kind": "payoff", "tags": ["answer"]}, {"kind": "setup", "tags": ["question"]}]} | {"outputs": {"compared": 2, "violations": ["0 set_up hard", "1 question soft"], "undecided": null}}
+# no answer anywhere: both rules of the group fail at 0, the group reports the hard one once; element 1 is `kind beat` with no tags, which `tagged` allows
+--- no answer anywhere | {"beats": [{"kind": "setup", "tags": ["question"]}, {"kind": "beat", "tags": []}]} | {"outputs": {"compared": 2, "violations": ["0 question hard"], "undecided": null}}
+# except leaves the element out: a question that carries its own answer is still unanswered
+--- the element is not its own range | {"beats": [{"kind": "setup", "tags": ["question", "answer"]}, {"kind": "beat", "tags": []}]} | {"outputs": {"compared": 2, "violations": ["0 question hard"], "undecided": null}}
+# first: `one_pause` fails at 0 and at 1 (a later pause exists), it is reported at 0 only; at 2 `all` over the empty range after holds
+--- first reports once | {"beats": [{"kind": "beat", "tags": [], "pause": 1}, {"kind": "beat", "tags": [], "pause": 1}, {"kind": "beat", "tags": [], "pause": 1}]} | {"outputs": {"compared": 3, "violations": ["0 one_pause soft"], "undecided": null}}
+# `all` over an empty list field is true (element 1 has no tags but is `kind beat`); an empty text in a list fails `all`
+--- all over a list field | {"beats": [{"kind": "setup", "tags": [""]}, {"kind": "beat", "tags": []}]} | {"outputs": {"compared": 2, "violations": ["0 every_tag_text hard"], "undecided": null}}
+# a setup with no tags: `tagged` fails (hard), the other rules hold (no question, not a payoff)
+--- a rule outside every group | {"beats": [{"kind": "setup", "tags": []}, {"kind": "setup", "tags": ["x"]}]} | {"outputs": {"compared": 2, "violations": ["0 tagged hard"], "undecided": null}}
+# violations are ordered by element, then by the rule lines (the group at its first label's place)
+--- order of the violations | {"beats": [{"kind": "payoff", "tags": ["question"]}, {"kind": "setup", "tags": []}]} | {"outputs": {"compared": 2, "violations": ["0 question hard", "0 set_up hard", "1 tagged hard"], "undecided": null}}
+# undecided: fewer elements than min
+--- fewer than min | {"beats": [{"kind": "setup", "tags": ["x"]}]} | {"outputs": {"compared": 0, "violations": null, "undecided": "`beats` has fewer than 2 elements"}}
+# undecided: a field of another type (one element is enough)
+--- a wrong type | {"beats": [{"kind": 1, "tags": []}, {"kind": "setup", "tags": ["x"]}]} | {"outputs": {"compared": 0, "violations": null, "undecided": "`beats` does not have its type"}}
+# undecided: null is not absence
+--- null is not absent | {"beats": [{"kind": "beat", "tags": [], "pause": null}, {"kind": "setup", "tags": ["x"]}]} | {"outputs": {"compared": 0, "violations": null, "undecided": "`beats` does not have its type"}}
+# keys the declaration does not name are ignored (in an element and beside the inputs)
+--- undeclared keys | {"beats": [{"kind": "setup", "tags": ["x"], "extra": 1}, {"kind": "setup", "tags": ["y"]}], "other": true} | {"outputs": {"compared": 2, "violations": [], "undecided": null}}
+# an error of the request: the input is missing
+--- missing input | {"other": 1} | {"error": ""}
+
+=== law one
+kind sequence
+x-input items list of record(n: integer)
+over items as p
+rule distinct hard: all q except p: q.n != p.n
+rule rising soft: all q after p: p.n != q.n
+example {"items": [{"n": 1}]}
+
+# except with one element is empty: `all` holds, `distinct` does not compare p with itself
+--- one element, except is empty | {"items": [{"n": 5}]} | {"outputs": {"compared": 1, "violations": [], "undecided": null}}
+# two equal values: `distinct` fails at both (hard), `rising` only at 0 (after 1 is empty)
+--- two equal values | {"items": [{"n": 5}, {"n": 5}]} | {"outputs": {"compared": 2, "violations": ["0 distinct hard", "0 rising soft", "1 distinct hard"], "undecided": null}}
+# min is 1 when absent: an empty list is undecided
+--- empty sequence | {"items": []} | {"outputs": {"compared": 0, "violations": null, "undecided": "`items` has fewer than 1 elements"}}
+
+=== law flags
+kind sequence
+x-input panels list of record(flag: boolean, flags: list of boolean, who: text)
+x-input title text
+over panels as p
+rule flagged hard: p.flag implies has(p.flags, true)
+rule titled soft: p.who == title
+example {"panels": [{"flag": true, "flags": [true], "who": "x"}], "title": "x"}
+
+# a boolean field is a boolean; a scalar input compares with a field
+--- boolean field and scalar input | {"panels": [{"flag": true, "flags": [false], "who": "y"}, {"flag": false, "flags": [], "who": "x"}], "title": "x"} | {"outputs": {"compared": 2, "violations": ["0 flagged hard", "0 titled soft"], "undecided": null}}
+# a scalar input of the wrong type is undecided too
+--- a scalar input of another type | {"panels": [{"flag": true, "flags": [true], "who": "x"}], "title": 3} | {"outputs": {"compared": 0, "violations": null, "undecided": "`title` does not have its type"}}
+# the sequence input missing is an error even when the other input is there
+--- sequence missing | {"title": "x"} | {"error": ""}

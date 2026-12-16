@@ -66,7 +66,7 @@ def rule_kind(text: str):
     lines = [ln.split("#", 1)[0].strip(" \t\r") for ln in text.split("\n")]
     if "kind audit" in lines:
         return None
-    for k in ("machine", "predicate", "table", "statute", "procedure", "contract", "memory"):
+    for k in ("machine", "predicate", "table", "statute", "procedure", "contract", "memory", "sequence"):
         if f"kind {k}" in lines:
             return k
     return None
@@ -586,7 +586,7 @@ def _kind_semantics(semantics, kind, money, arithmetic=False):
     """The semantics identifier a law of `kind`, with or without money and arithmetic, is evaluated under"""
     if arithmetic:
         return composed_semantics(semantics, kind, ("money",) * money + ("arithmetic",))
-    if kind in ("statute", "procedure", "contract", "memory"):
+    if kind in ("statute", "procedure", "contract", "memory", "sequence"):
         return semantics[kind]
     return semantics[("money_" if money else "") + ("table" if kind == "table" else "rule")]
 
@@ -641,6 +641,8 @@ def _check_semantics(ed, semantics, kind, money, arithmetic):
 
 
 def _uses_money(law) -> bool:
+    if law["kind"] == "sequence":
+        return False  # a sequence law has no money (its types are the x-input types)
     def has(ty):
         return ty == "money" or (isinstance(ty, tuple) and any(t == "money" for _, t in ty[1]))
     if law["kind"] == "contract":
@@ -748,11 +750,11 @@ def parse(text: str, semantics: dict[str, bytes] | None = None, currencies: dict
         law["names"].add(name)
 
     {"machine": _machine, "predicate": _predicate, "table": _table, "statute": _statute,
-     "procedure": _procedure, "contract": _contract, "memory": _memory}[kind](law, lines, declare)
+     "procedure": _procedure, "contract": _contract, "memory": _memory, "sequence": _sequence}[kind](law, lines, declare)
     del law["names"]
     if kind in ("machine", "procedure") and _uses_money(law):
         raise RuleError(f"a {kind} law has no money")
-    if kind in ("statute", "memory") and clines:
+    if kind in ("statute", "memory", "sequence") and clines:
         raise RuleError(f"a {kind} law has no money")
     if kind == "memory" and _uses_money(law):
         raise RuleError("a memory law has no money")
@@ -1502,7 +1504,8 @@ def resolve(previous: str, delta: str, semantics: dict[str, bytes],
 LAW_ID_DOMAIN_V2 = b"alice-law-id/v2"
 LAW_KINDS = {"machine": b"lol.law.machine/v1", "predicate": b"lol.law.predicate/v1", "table": b"lol.law.table/v1",
              "statute": b"lol.law.statute/v1", "procedure": b"lol.law.procedure/v1",
-             "contract": b"lol.law.contract/v1", "memory": b"lol.law.memory/v1"}
+             "contract": b"lol.law.contract/v1", "memory": b"lol.law.memory/v1",
+             "sequence": b"lol.law.sequence/v1"}
 
 
 class _LawId:
@@ -1632,6 +1635,20 @@ def law_id(law: dict, semantics: dict[str, bytes]) -> bytes:
         for o in law["obligations"]:
             h = h.text(o["label"]).text(o["debtor"]).text(o["creditor"])
             h = h.text("money").raw(o["amount"].to_bytes(16, "big", signed=True)).text(o["currency"]).u64(o["due"])
+        return h.finish()
+    if kind == "sequence":
+        h = h.text("inputs").u64(len(law["inputs"]))
+        for name, ty in law["inputs"]:
+            h = h.text(name).text(_seq_type_name(ty))
+        h = h.text("over").text(law["sequence"]).text(law["element"]).u64(law["min"])
+        h = h.text("rules").u64(len(law["rules"]))
+        for label, strength, first, e in law["rules"]:
+            h = _hash_seq_expr(h.text(label).text(strength).u32(int(first)), e)
+        h = h.text("groups").u64(len(law["groups"]))
+        for gname, labels in law["groups"]:
+            h = h.text(gname).u64(len(labels))
+            for lb in labels:
+                h = h.text(lb)
         return h.finish()
     if kind == "memory":
         h = _hash_inputs(_hash_consts(h, law), law)
@@ -1767,7 +1784,7 @@ def respond(law, inputs, bug=None):
     inputs = {} if inputs is None else inputs
     return {"machine": _machine_step, "procedure": _machine_step, "predicate": _predicate_answer,
             "table": _table_answer, "statute": _statute_answer, "contract": _contract_answer,
-            "memory": _memory_answer}[law["kind"]](law, inputs, bug)
+            "memory": _memory_answer, "sequence": _sequence_answer}[law["kind"]](law, inputs, bug)
 
 
 def _machine_step(law, inp, bug):
@@ -1960,7 +1977,8 @@ def vectors(law, name):
     """The conformance vectors of a rule law: every answer is computed by `respond`"""
     return {"machine": _machine_vectors, "procedure": _machine_vectors, "predicate": _predicate_vectors,
             "table": _table_vectors, "statute": _statute_vectors,
-            "contract": _contract_vectors, "memory": _memory_vectors}[law["kind"]](law, name)
+            "contract": _contract_vectors, "memory": _memory_vectors,
+            "sequence": _sequence_vectors}[law["kind"]](law, name)
 
 
 def _contract_vectors(law, name):
@@ -2475,6 +2493,15 @@ def coverage(law, vecs):
         for state in ((True, False) if law["recall"] is not None else (False,)):
             if state not in got:
                 missing.append(f"a vector with recalled {str(state).lower()}")
+    elif law["kind"] == "sequence":
+        # a decided answer with a violation and one without, and an undecided one
+        outs = [v["expected"] for v in answered]
+        if not any(o["violations"] for o in outs if o["violations"] is not None):
+            missing.append("a vector with a violation")
+        if not any(o["violations"] == [] for o in outs):
+            missing.append("a vector without a violation")
+        if not any(o["undecided"] is not None for o in outs):
+            missing.append("an undecided vector")
     elif law["kind"] == "table":
         # every row (and the otherwise) that some combination of the compared values reaches
         want = {respond(law, inp)[1]["row"] for inp in _table_inputs(law)}
@@ -2487,8 +2514,8 @@ def coverage(law, vecs):
         for label in [lb for lb, _ in law["requires"]] + shapes + [None]:
             if label not in failed:
                 missing.append(f"a vector failing {label}" if label else "a vector that holds")
-    if not any(v["kind"] == "reject" for v in vecs):
-        missing.append("a rejection")
+    if law["kind"] != "sequence" and not any(v["kind"] == "reject" for v in vecs):
+        missing.append("a rejection")  # a sequence law never rejects (TASK.md "Sequence")
     for n, ty in law.get("inputs", []):
         if ty != "money":
             continue
@@ -2880,17 +2907,20 @@ def _path_text(path) -> str:
 
 
 def read_sequence_law(text: str) -> dict:
-    """A sequence law (conformance/TASK.md "Sequence (`kind sequence`)"); RuleError when the file
-    does not read, with `line <n>: ` first when a line is at fault"""
-    lines = _lines(text)
-    kinds = [(n, ln) for n, ln in lines if _words(ln)[0] == "kind"]
-    if not kinds:
+    """A sequence law (conformance/TASK.md "Sequence (`kind sequence`)"): `parse` of a file that
+    has a `kind sequence` line; RuleError when the file does not read, with `line <n>: ` first
+    when a line is at fault"""
+    if not any(_words(ln) == ["kind", "sequence"] for _, ln in _lines(text)):
         raise RuleError("not a sequence law (no `kind sequence` line)")
-    if len(kinds) > 1:
-        raise RuleError(f"line {kinds[1][0]}: a rule law file has exactly one `kind` line")
-    if _words(kinds[0][1]) != ["kind", "sequence"]:
-        raise RuleError(f"line {kinds[0][0]}: not a sequence law (the `kind` line is not `kind sequence`)")
+    law = parse(text)
+    if law["kind"] != "sequence":
+        raise RuleError(f"not a sequence law (read as {law['kind']})")
+    return law
 
+
+def _sequence(law, lines, declare_unused):
+    """The body of a sequence law (the lines after the edition header); the `example` is checked
+    (its shape, then every rule on it) and not kept"""
     names: set[str] = set()
     inputs: list[tuple[str, tuple]] = []
     over = None
@@ -3027,5 +3057,222 @@ def read_sequence_law(text: str) -> dict:
             raise RuleError(f"line {ex_line}: the example does not hold: `{x}` does not have its type")
     if len(ex[seq]) < mn:
         raise RuleError(f"line {ex_line}: the example does not hold: `{seq}` has fewer than {mn} elements")
-    return {"kind": "sequence", "inputs": inputs, "sequence": seq, "element": elem, "min": mn,
-            "rules": rules, "groups": groups, "example": ex}
+    law.update(inputs=inputs, sequence=seq, element=elem, min=mn, rules=rules, groups=groups,
+               element_type=elem_ty, example=ex)
+    kind, out = _sequence_answer(law, ex, None)
+    if kind != "outputs" or out["violations"] != []:
+        raise RuleError(f"line {ex_line}: the example does not hold: a rule fails on it")
+
+
+def _hash_seq_expr(h, e):
+    """The expression folded into the identifier, as written (a tag per form; the Rust reader hashes the same)"""
+    def path(h, root, fields):
+        h = h.text(root).u64(len(fields))
+        for f in fields:
+            h = h.text(f)
+        return h
+    k = e[0]
+    if k == "lit":
+        _, kind, v = e
+        if kind == "text":
+            return h.text("text").text(v)
+        if kind == "int":
+            return h.text("int").u64(v)
+        return h.text("bool").u32(int(v))
+    if k in ("path", "present", "absent", "empty"):
+        return path(h.text(k), e[1], e[2])
+    if k == "has":
+        return _hash_seq_expr(path(h.text("has"), e[1], e[2]), e[3])
+    if k in ("eq", "ne", "and", "or", "implies"):
+        tag = {"eq": "==", "ne": "!=", "and": "and", "or": "or", "implies": "implies"}[k]
+        return _hash_seq_expr(_hash_seq_expr(h.text(tag), e[1]), e[2])
+    if k == "not":
+        return _hash_seq_expr(h.text("not"), e[1])
+    # any / all
+    _, var, rng, body = e
+    h = h.text(k).text(var)
+    if rng[0] == "in":
+        h = path(h.text("in"), rng[1], rng[2])
+    else:
+        h = h.text(rng[0]).text(rng[1])
+    return _hash_seq_expr(h, body)
+
+
+def _seq_scalar(v):
+    """The scalar a comparison sees of a JSON value (None for null, a list or an object)"""
+    if isinstance(v, bool):
+        return ("bool", v)
+    if isinstance(v, (int, float)):
+        return ("num", float(v))
+    if isinstance(v, str):
+        return ("text", v)
+    return None
+
+
+class _SeqEval:
+    """The values in scope while a rule is evaluated at one element: (name, value, position in the
+    sequence when the name is bound to one of its elements)"""
+
+    def __init__(self, seq, bindings):
+        self.seq, self.bindings = seq, list(bindings)
+
+    def lookup(self, root):
+        for name, v, i in reversed(self.bindings):
+            if name == root:
+                return v, i
+        return None
+
+    def path(self, root, fields):
+        b = self.lookup(root)
+        if b is None:
+            return None
+        v = b[0]
+        for f in fields:
+            if not isinstance(v, dict) or f not in v:
+                return None
+            v = v[f]
+        return v
+
+    def scalar(self, e):
+        if e[0] == "lit":
+            _, kind, v = e
+            return ("text", v) if kind == "text" else ("num", float(v)) if kind == "int" else ("bool", v)
+        if e[0] == "path":
+            v = self.path(e[1], e[2])
+            return None if v is None else _seq_scalar(v)
+        return ("bool", self.truth(e))
+
+    def range_(self, rng):
+        if rng[0] == "in":
+            v = self.path(rng[1], rng[2])
+            return [(x, None) for x in v] if isinstance(v, list) else []
+        b = self.lookup(rng[1])
+        if b is None or b[1] is None:
+            return []
+        at = b[1]
+        keep = {"after": lambda i: i > at, "before": lambda i: i < at, "except": lambda i: i != at}[rng[0]]
+        return [(x, i) for i, x in enumerate(self.seq) if keep(i)]
+
+    def quantify(self, var, rng, body, any_):
+        for v, i in self.range_(rng):
+            self.bindings.append((var, v, i))
+            holds = self.truth(body)
+            self.bindings.pop()
+            if holds == any_:
+                return any_
+        return not any_
+
+    def truth(self, e):
+        k = e[0]
+        if k == "lit":
+            return e[1] == "bool" and e[2]
+        if k == "path":
+            return self.path(e[1], e[2]) is True
+        if k == "present":
+            return self.path(e[1], e[2]) is not None
+        if k == "absent":
+            return self.path(e[1], e[2]) is None
+        if k == "empty":
+            v = self.path(e[1], e[2])
+            return isinstance(v, list) and not v
+        if k == "has":
+            v = self.path(e[1], e[2])
+            w = self.scalar(e[3])
+            return isinstance(v, list) and w is not None and any(_seq_scalar(x) == w for x in v)
+        if k in ("eq", "ne"):
+            a, b = self.scalar(e[1]), self.scalar(e[2])
+            same = a is not None and a == b
+            return same if k == "eq" else not same
+        if k == "not":
+            return not self.truth(e[1])
+        if k == "and":
+            return self.truth(e[1]) and self.truth(e[2])
+        if k == "or":
+            return self.truth(e[1]) or self.truth(e[2])
+        if k == "implies":
+            return (not self.truth(e[1])) or self.truth(e[2])
+        _, var, rng, body = e
+        return self.quantify(var, rng, body, k == "any")
+
+
+def _sequence_answer(law, inp, bug):
+    """The answer to a request (conformance/TASK.md "Sequence", "The answer"): an error of the
+    request without an input key; undecided (compared 0, violations null) when an input does not
+    have its type or the sequence has fewer than `min` elements; never a rejection"""
+    for name, _ in law["inputs"]:
+        if name not in inp:
+            return ("request_error", f"{name} missing")
+
+    def undecided(why):
+        return ("outputs", {"compared": 0, "violations": None, "undecided": why})
+    for name, ty in law["inputs"]:
+        if not _seq_fits(inp[name], ty):
+            return undecided(f"`{name}` does not have its type")
+    seq = inp[law["sequence"]]
+    if not isinstance(seq, list):
+        return undecided(f"`{law['sequence']}` is not a list")
+    if len(seq) < law["min"]:
+        return undecided(f"`{law['sequence']}` has fewer than {law['min']} elements")
+    rules, groups = law["rules"], law["groups"]
+    group_of = [next((g for g, (_, labels) in enumerate(groups) if label in labels), None)
+                for label, *_ in rules]
+    rank = {"hard": 2, "soft": 1}
+    fired = [False] * len(rules)
+    violations = []
+    for i, el in enumerate(seq):
+        ev = _SeqEval(seq, [(n, inp[n], None) for n, _ in law["inputs"]] + [(law["element"], el, i)])
+        fails = [not (first and fired[j]) and not ev.truth(expr)
+                 for j, (_, _, first, expr) in enumerate(rules)]
+        done = [False] * len(groups)
+        for j, (label, strength, _, _) in enumerate(rules):
+            g = group_of[j]
+            if g is None:
+                if fails[j]:
+                    violations.append(f"{i} {label} {strength}")
+                continue
+            if done[g]:
+                continue
+            done[g] = True
+            failing = [rules[k][1] for k in range(len(rules)) if fails[k] and rules[k][0] in groups[g][1]]
+            if failing:
+                violations.append(f"{i} {groups[g][0]} {max(failing, key=rank.get)}")
+        for j, (_, _, first, _) in enumerate(rules):
+            if first and fails[j]:
+                fired[j] = True
+    return ("outputs", {"compared": len(seq), "violations": violations, "undecided": None})
+
+
+def _sequence_vectors(law, name):
+    """The conformance vectors of a sequence law: the example, one element left out at each
+    position, the elements reversed, a sequence too short or of another type (undecided), keys
+    the declaration does not name, and a request without the sequence (an error of the request)"""
+    ex = law["example"]
+    seq_name = law["sequence"]
+    V = [_vec(name, ex, "example", respond(law, ex))]
+    seq = ex[seq_name]
+
+    def with_seq(items, note):
+        inp = json.loads(json.dumps(ex))
+        inp[seq_name] = items
+        V.append(_vec(name, inp, note, respond(law, inp)))
+    for i in range(len(seq)):
+        if len(seq) - 1 >= law["min"]:
+            with_seq(seq[:i] + seq[i + 1:], f"element {i} left out")
+    if len(seq) >= 2:
+        with_seq(list(reversed(seq)), "reversed")
+        with_seq(seq + [seq[0]], "the first element repeated at the end")
+    with_seq(seq[:law["min"] - 1], f"fewer than {law['min']} elements")
+    with_seq("x", "the sequence as a text")
+    if seq and isinstance(seq[0], dict):
+        bad = json.loads(json.dumps(seq))
+        bad[0] = {k: (None if k == next(iter(bad[0])) else v) for k, v in bad[0].items()}
+        with_seq(bad, "null for the first field of the first element")
+        extra = json.loads(json.dumps(seq))
+        extra[0]["undeclared_key"] = 1
+        inp = json.loads(json.dumps(ex))
+        inp[seq_name] = extra
+        inp["undeclared_input"] = True
+        V.append(_vec(name, inp, "keys the declaration does not name", respond(law, inp)))
+    inp = {k: v for k, v in ex.items() if k != seq_name}
+    V.append(_vec(name, inp, "the sequence missing", respond(law, inp)))
+    return V

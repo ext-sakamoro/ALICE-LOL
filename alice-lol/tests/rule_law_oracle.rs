@@ -14,7 +14,7 @@ use alice_lol::law_id::LOL_SEMANTICS_ID;
 use alice_lol::law_input::{parse_json, Json};
 use alice_lol::rule_law::{
     rule_kind, rule_law_from_file, rule_semantics_fingerprints, Answer, RuleKind, MACHINE_LAW_KIND,
-    PREDICATE_LAW_KIND, RULE_SEMANTICS_ID, RULE_SEMANTICS_PINS,
+    PREDICATE_LAW_KIND, RULE_SEMANTICS_ID, RULE_SEMANTICS_PINS, SEQUENCE_SEMANTICS_ID,
 };
 
 fn spike(name: &str) -> String {
@@ -636,6 +636,7 @@ fn every_rule_law_has_the_identifier_the_second_implementation_computes() {
                 hex(alice_lol::rule_law::PROCEDURE_SEMANTICS_ID)
             ),
             ("rule".to_owned(), hex(RULE_SEMANTICS_ID)),
+            ("sequence".to_owned(), hex(SEQUENCE_SEMANTICS_ID)),
             (
                 "statute".to_owned(),
                 hex(alice_lol::rule_law::STATUTE_SEMANTICS_ID)

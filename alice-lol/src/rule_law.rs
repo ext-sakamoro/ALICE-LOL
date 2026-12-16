@@ -62,9 +62,9 @@ pub use procedure::{
     next_status, procedure_semantics_fingerprints, PROCEDURE_STATUSES, STEP_KINDS,
 };
 pub use sequence::{
-    sequence_law_from_file, Group as SequenceGroup, Lit as SequenceLit, Path as SequencePath,
-    Range as SequenceRange, Rule as SequenceRule, SeqExpr, SequenceLaw, Strength,
-    SEQUENCE_LAW_KIND,
+    sequence_law_from_file, sequence_semantics_fingerprints, Group as SequenceGroup,
+    Lit as SequenceLit, Path as SequencePath, Range as SequenceRange, Rule as SequenceRule,
+    SeqExpr, SequenceLaw, Strength,
 };
 pub use statute::{
     statute_semantics_fingerprints, ClauseKind, StatuteClause, StatuteLaw, MAX_LEGAL_TIME,
@@ -82,6 +82,9 @@ pub const TABLE_LAW_KIND: &[u8] = b"lol.law.table/v1";
 
 /// The kind tag of a procedure law
 pub const PROCEDURE_LAW_KIND: &[u8] = b"lol.law.procedure/v1";
+
+/// The kind tag of a sequence law (`kind sequence`)
+pub const SEQUENCE_LAW_KIND: &[u8] = b"lol.law.sequence/v1";
 
 /// The largest integer magnitude a rule law reads (2^53 - 1: every JSON reader holds it exactly)
 pub const MAX_INTEGER: i64 = (1 << 53) - 1;
@@ -253,6 +256,9 @@ pub fn composed_semantics(kind: RuleKind, money: bool, arithmetic: bool) -> [u8;
     if kind == RuleKind::Statute {
         return STATUTE_SEMANTICS_ID;
     }
+    if kind == RuleKind::Sequence {
+        return SEQUENCE_SEMANTICS_ID;
+    }
     let (mut label, mut id) = (TABLE_SEMANTICS_PINS[1].0, RULE_SEMANTICS_ID);
     if money || kind == RuleKind::Contract {
         id = fold_semantics_pins(&[MONEY_SEMANTICS_PINS[0], (label, id)]);
@@ -377,6 +383,21 @@ pub const MEMORY_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[
 pub const MEMORY_SEMANTICS_ID: [u8; 32] =
     hex32("bb1c8e2ac909511be35ee85a51244835f6ffa6dc908514311855eb34ea5b4220");
 
+/// The semantics of the sequence kind `(name, fingerprint of that behaviour)`
+///
+/// The value is measured ([`sequence_semantics_fingerprints`]): the answers of a sequence law to
+/// requests that reach every part of the meaning (conformance/TASK.md "Sequence"). A sequence law
+/// shares no expression with the other kinds, so this is its one pin. The oracle recomputes it
+/// and the fold.
+pub const SEQUENCE_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[(
+    "rule sequence: every element in order; after, before and except leave the element out; an empty range is false for any and true for all; a group reports its strongest failing rule once; first reports once",
+    hex32("dcd6c9e889a9631f628242e336e034d01f106032e62c1e766fcbca3d9d5d1dc1"),
+)];
+
+/// The fold of [`SEQUENCE_SEMANTICS_PINS`] (the oracle checks the two agree)
+pub const SEQUENCE_SEMANTICS_ID: [u8; 32] =
+    hex32("1edbfdb6b746bf942897cdef2e53a9041f6b49c88416fadc065cfc322545d499");
+
 /// The fold of [`STATUTE_SEMANTICS_PINS`] (the oracle checks the two agree)
 pub const STATUTE_SEMANTICS_ID: [u8; 32] =
     hex32("428a5863af343ed0b3c8c67c6e9355a57f2b23ce57a915b6941dd1179281ed6a");
@@ -399,6 +420,8 @@ pub enum RuleKind {
     Contract,
     /// `kind memory`
     Memory,
+    /// `kind sequence`
+    Sequence,
 }
 
 /// The kind of a rule law file: `None` when it has the line `kind audit` (an audit law,
@@ -430,6 +453,8 @@ pub fn rule_kind(text: &str) -> Option<RuleKind> {
         Some(RuleKind::Contract)
     } else if lines.contains(&"kind memory") {
         Some(RuleKind::Memory)
+    } else if lines.contains(&"kind sequence") {
+        Some(RuleKind::Sequence)
     } else {
         None
     }
@@ -1431,6 +1456,7 @@ const fn kind_semantics(kind: RuleKind, money: bool) -> [u8; 32] {
         (RuleKind::Statute, _) => STATUTE_SEMANTICS_ID,
         (RuleKind::Procedure, _) => PROCEDURE_SEMANTICS_ID,
         (RuleKind::Memory, _) => MEMORY_SEMANTICS_ID,
+        (RuleKind::Sequence, _) => SEQUENCE_SEMANTICS_ID,
         (_, false) => RULE_SEMANTICS_ID,
         (_, true) => MONEY_SEMANTICS_ID,
     }
@@ -1948,6 +1974,8 @@ pub enum RuleLaw {
     Contract(ContractLaw),
     /// `kind memory`
     Memory(MemoryLaw),
+    /// `kind sequence`
+    Sequence(SequenceLaw),
 }
 
 /// A state machine law
@@ -2116,7 +2144,7 @@ pub fn rule_law_from_file_with(
     let kind = rule_kind(text).ok_or_else(|| {
         err(
             0,
-            "not a rule law (no `kind machine` / `kind predicate` / `kind table` / `kind statute` / `kind procedure` / `kind contract` / `kind memory`)",
+            "not a rule law (no `kind machine` / `kind predicate` / `kind table` / `kind statute` / `kind procedure` / `kind contract` / `kind memory` / `kind sequence`)",
         )
     })?;
     let ls = lines(text)?;
@@ -2209,6 +2237,8 @@ pub fn rule_law_from_file_with(
             }
             RuleLaw::Memory(memory::read_memory(&ls, edition)?)
         }
+        RuleKind::Sequence if cur.is_some() => return Err(err(0, "a sequence law has no money")),
+        RuleKind::Sequence => RuleLaw::Sequence(sequence::read_sequence(&ls, edition)?),
     };
     check_edition_semantics(law)
 }
@@ -2751,6 +2781,7 @@ impl RuleLaw {
             Self::Statute(s) => s.respond(inputs),
             Self::Contract(c) => c.respond(inputs),
             Self::Memory(m) => m.respond(inputs),
+            Self::Sequence(s) => s.respond(inputs),
         }
     }
 
@@ -2765,6 +2796,7 @@ impl RuleLaw {
             Self::Procedure(_) => RuleKind::Procedure,
             Self::Contract(_) => RuleKind::Contract,
             Self::Memory(_) => RuleKind::Memory,
+            Self::Sequence(_) => RuleKind::Sequence,
         }
     }
 
@@ -2778,6 +2810,7 @@ impl RuleLaw {
             Self::Statute(s) => s.edition.as_ref(),
             Self::Contract(c) => c.edition.as_ref(),
             Self::Memory(m) => m.edition.as_ref(),
+            Self::Sequence(s) => s.edition(),
         }
     }
 
@@ -2798,6 +2831,7 @@ impl RuleLaw {
                 semantics_of(RuleKind::Table, t.currencies.is_some(), t.uses_arithmetic())
             }
             Self::Memory(m) => semantics_of(RuleKind::Memory, false, m.uses_arithmetic()),
+            Self::Sequence(_) => SEQUENCE_SEMANTICS_ID,
         }
     }
 
@@ -2811,6 +2845,7 @@ impl RuleLaw {
             Self::Statute(s) => s.law_id(),
             Self::Contract(c) => c.law_id(),
             Self::Memory(m) => m.law_id(),
+            Self::Sequence(s) => s.law_id(),
             Self::Procedure(m) => {
                 m.law_id(PROCEDURE_LAW_KIND, "procedure", &PROCEDURE_SEMANTICS_ID)
             }
