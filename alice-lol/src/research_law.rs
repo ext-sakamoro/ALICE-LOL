@@ -387,7 +387,7 @@ pub struct Unit {
 }
 
 /// `(symbol, [L, M, T, I, Θ, N, J], factor to SI)`
-const UNIT_TABLE: &[(&str, [i8; 7], f64)] = &[
+pub(crate) const UNIT_TABLE: &[(&str, [i8; 7], f64)] = &[
     ("m", [1, 0, 0, 0, 0, 0, 0], 1.0),
     ("km", [1, 0, 0, 0, 0, 0, 0], 1e3),
     ("cm", [1, 0, 0, 0, 0, 0, 0], 1e-2),
@@ -414,6 +414,13 @@ const UNIT_TABLE: &[(&str, [i8; 7], f64)] = &[
     ("W", [2, 1, -3, 0, 0, 0, 0], 1.0),
     ("L", [3, 0, 0, 0, 0, 0, 0], 1e-3),
     ("mL", [3, 0, 0, 0, 0, 0, 0], 1e-6),
+    // Angles. Both are dimensionless (an angle is a ratio of lengths), so the dimension check
+    // cannot tell them apart or tell them from a plain number: what `deg` buys is the factor,
+    // which converts the value to radians before the expression is evaluated, so `sin(a)` of an
+    // `a` declared in `deg` is the sine of that many degrees. A value in radians arriving on a
+    // `deg` input is still not caught (it is inside a degree range and is scaled down).
+    ("rad", [0, 0, 0, 0, 0, 0, 0], 1.0),
+    ("deg", [0, 0, 0, 0, 0, 0, 0], core::f64::consts::PI / 180.0),
 ];
 
 impl Unit {
@@ -426,8 +433,12 @@ impl Unit {
     /// Parses a unit such as `Pa`, `m/s^2`, `J/(mol*K)` or `1`
     ///
     /// Known symbols: `m km cm mm kg g s ms min h A K mol cd Hz N kN Pa kPa
-    /// MPa bar J kJ W L mL`. Powers are integers (`m^3`, `s^-2`); `*` and `/`
+    /// MPa bar J kJ W L mL rad deg`. Powers are integers (`m^3`, `s^-2`); `*` and `/`
     /// associate to the left (`J/mol*K` is `J·K/mol`).
+    ///
+    /// `rad` and `deg` are dimensionless: they carry the factor to radians
+    /// (`deg` is π/180), not a dimension of their own, so an angle may still be
+    /// declared as `1` and `deg + rad` is a legal sum.
     ///
     /// # Errors
     ///

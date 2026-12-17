@@ -54,6 +54,7 @@
 use sha2::{Digest, Sha256};
 
 use crate::audit_law::{AuditLaw, Clause, Measurements};
+use crate::research_law::Unit;
 
 /// 信号の法則と共有する domain 分離子 (`alice-zip` の定義をそのまま使う)
 pub use alice_zip::law::LAW_ID_DOMAIN;
@@ -113,6 +114,12 @@ pub const LOL_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[
     (
         "audit derivations: count / distinct / set, x-at-least",
         hex32("4ad8aec627d25fe2512d66cdff5827f2c384a596b074b0e339cda37954ee9fc3"),
+    ),
+    // 単位記号とその次元・SI への係数 ([`unit_fingerprint`]) 入力は評価の前に係数で SI に直るので、
+    // 係数が変われば同じ law file の同じ request に対する答えが変わる = 意味論
+    (
+        "research units: symbols, dimensions and SI factors",
+        hex32("d4a88b0a8049ccc6b322e5c204674bb63a27981ebe39e33af9185a9b8bbd8ee8"),
     ),
 ];
 
@@ -181,7 +188,7 @@ const _: () = alice_det_math::assert_function_pins(DET_MATH_PINS);
 /// [`LOL_SEMANTICS_PINS`] の fold ⚠️ 定数と fold の一致は oracle が検査する
 /// (`tests/semantics_id_from_function_pins.rs`)
 pub const LOL_SEMANTICS_ID: [u8; 32] =
-    hex32("6749fc1715757f46c3a8e53dd043116ca22b40a1469c3a627f1a6edf14025321");
+    hex32("195689011017485f52a5e9b20fa4d1782aa2c56e359881893e61123c53595755");
 
 /// 以前の世代の [`LOL_SEMANTICS_ID`] のうち、今と同じ bit を出すと確かめたもの
 ///
@@ -322,6 +329,45 @@ pub fn audit_verdict_order_fingerprint() -> [u8; 32] {
     h.update(b"lol.audit.verdict-order");
     for m in &cases {
         length_prefixed(&mut h, law.evaluate(m).to_string().as_bytes());
+    }
+    h.finalize().into()
+}
+
+/// 単位記号の指紋 — **振る舞いから計算する**
+///
+/// 表の記号を 1 つずつ [`Unit::parse`] に通し、(記号, 7 次元の指数, SI への係数) を hash する
+/// ⚠️ 係数・次元・記号の集合のどれを変えてもこの値が変わる = pin が振る舞いを本当に名乗っている
+/// (記号の名前は表から取り、値は parser から取るので、表に行を足すだけでも動く)
+///
+/// 合成 (`m/s^2` / `J/(mol*K)` / `deg/s`) と、未知の綴りを**読まない**ことも同じ hash に入れる
+/// ⚠️ `deg` と `rad` はどちらも無次元なので、次元の検査では区別が付かない 区別するのは係数だけで、
+/// その係数が評価の前に値をラジアンに直す ⇒ **度で書いた法則の三角関数が合う**のはこの係数のため
+#[must_use]
+pub fn unit_fingerprint() -> [u8; 32] {
+    let mut h = Sha256::new();
+    h.update(LAW_ID_DOMAIN);
+    h.update(b"lol.research.units");
+    h.update((crate::research_law::UNIT_TABLE.len() as u64).to_le_bytes());
+    for (name, _, _) in crate::research_law::UNIT_TABLE {
+        let unit = Unit::parse(name).expect("every symbol of the table parses");
+        length_prefixed(&mut h, name.as_bytes());
+        for e in unit.dimension().exponents() {
+            h.update(e.to_le_bytes());
+        }
+        h.update(unit.scale().to_bits().to_le_bytes());
+    }
+    // 合成と拒否 (読める物と読めない物の境目も意味論)
+    for text in ["1", "m/s^2", "J/(mol*K)", "deg/s", "rad^2"] {
+        let unit = Unit::parse(text).expect("the composites parse");
+        length_prefixed(&mut h, text.as_bytes());
+        for e in unit.dimension().exponents() {
+            h.update(e.to_le_bytes());
+        }
+        h.update(unit.scale().to_bits().to_le_bytes());
+    }
+    for text in ["degree", "DEG", "radian", "°"] {
+        length_prefixed(&mut h, text.as_bytes());
+        h.update([u8::from(Unit::parse(text).is_err())]);
     }
     h.finalize().into()
 }

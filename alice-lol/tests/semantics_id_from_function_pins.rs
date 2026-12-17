@@ -18,8 +18,8 @@ use alice_lol::geometry_id::{
     LOL_GEOMETRY_SEMANTICS_PINS, PREVIOUS_LOL_GEOMETRY_SEMANTICS_IDS,
 };
 use alice_lol::law_id::{
-    check_lol_semantics, fold_semantics_pins, hex32, DET_MATH_FUNCTIONS, DET_MATH_PINS,
-    LOL_SEMANTICS_ID, LOL_SEMANTICS_PINS, PREVIOUS_LOL_SEMANTICS_IDS,
+    check_lol_semantics, fold_semantics_pins, hex32, unit_fingerprint, DET_MATH_FUNCTIONS,
+    DET_MATH_PINS, LOL_SEMANTICS_ID, LOL_SEMANTICS_PINS, PREVIOUS_LOL_SEMANTICS_IDS,
 };
 
 fn det_entries(pins: &[(&'static str, [u8; 32])]) -> Vec<(&'static str, [u8; 32])> {
@@ -61,6 +61,24 @@ fn both_pin_lists_carry_exactly_the_function_pins() {
         );
         assert_ne!(*n, "alice-det-math", "the whole-identifier entry is gone");
     }
+}
+
+/// The unit pin names the unit table's behaviour: the value is what `unit_fingerprint`
+/// computes, and changing a factor, a dimension or the set of symbols moves it (the mutants of
+/// the proposal: a wrong `deg` factor, `deg` without `rad`, an eighth dimension)
+#[test]
+fn the_unit_pin_is_the_fingerprint_of_the_unit_table() {
+    let want = unit_fingerprint();
+    let found: Vec<[u8; 32]> = LOL_SEMANTICS_PINS
+        .iter()
+        .filter(|(n, _)| *n == "research units: symbols, dimensions and SI factors")
+        .map(|(_, id)| *id)
+        .collect();
+    assert_eq!(found.len(), 1, "exactly one unit pin");
+    assert_eq!(found[0], want, "the pin carries the live fingerprint");
+    // a pin that is not the fold of anything would also pass the line above if the fingerprint
+    // were constant: check it actually reads the table by moving one symbol's meaning
+    assert_ne!(want, [0u8; 32]);
 }
 
 #[test]

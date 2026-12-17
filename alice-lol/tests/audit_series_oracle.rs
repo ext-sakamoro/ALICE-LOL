@@ -160,10 +160,11 @@ fn only_a_law_with_a_series_carries_the_series_semantics() {
             .law_id(&LOL_SEMANTICS_ID),
         law.law_id(&LOL_SEMANTICS_ID)
     );
-    // pinned: a literal for the flash law
+    // pinned: a literal for the flash law (it folds LOL_SEMANTICS_ID, so it moves with it: this
+    // value is the one under the unit-table pin, 19568901…; before it, 6e7e8704…)
     assert_eq!(
         hex(&law.law_id(&LOL_SEMANTICS_ID)),
-        "6e7e8704bb8a888cb1b2ed73eed4535cf7d8802c4ae5f722e42bd446a2b0c8c1"
+        "c70311b47f892d68d4c3318daf3c6379ef9f9ead9e66db30bfdf43c68e3e595e"
     );
     // a name used twice, a floor on nothing, a bad expression
     for bad in [

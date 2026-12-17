@@ -101,7 +101,7 @@ How the lines are read:
 
 ### Units
 
-Units are products and quotients of the symbols `m km cm mm kg g s ms min h A K mol cd Hz N kN Pa kPa MPa bar J kJ W L mL`, with integer powers, for example `m/s^2` or `J/(mol*K)`. All the laws use the units as written. No conversion is needed.
+Units are products and quotients of the symbols `m km cm mm kg g s ms min h A K mol cd Hz N kN Pa kPa MPa bar J kJ W L mL rad deg`, with integer powers, for example `m/s^2` or `J/(mol*K)`. A request gives every value in the unit the law writes, so nothing is converted on the way in. **Each symbol carries a factor to SI, and a value is converted with it before the expression is evaluated**: an input declared in `kPa` is evaluated as pascals, one declared in `deg` as radians, and the output is converted back into the unit the law writes for it. `rad` (factor 1) and `deg` (factor π/180) are dimensionless, so they are not separated from each other or from a plain number by the dimension check: an angle may be declared `1` as before, `deg + rad` is a legal sum, and a value in radians passed to an input declared in `deg` is not refused.
 
 ### Extension lines (`x-`)
 
