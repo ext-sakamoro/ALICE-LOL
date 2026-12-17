@@ -168,6 +168,50 @@ fn the_sequence_semantics_are_their_own_and_measured() {
     );
 }
 
+/// One row `--- <name> | <request JSON> | <expected answer line>` of an answer table: exactly three
+/// fields around ` | `, the request and the answer JSON objects (a name holding the separator, or a
+/// request that is not an object, would otherwise shift the fields and read as a request error)
+fn answer_row(line: &str) -> (String, String, String) {
+    let rest = line.strip_prefix("--- ").unwrap_or(line);
+    let parts: Vec<&str> = rest.split(" | ").map(str::trim).collect();
+    let malformed = || {
+        panic!("row is malformed (expected `--- <name> | <request JSON> | <expected answer line>`): {line}")
+    };
+    let [name, request, expected] = parts.as_slice() else {
+        malformed()
+    };
+    if name.is_empty()
+        || name.contains('|')
+        || !request.starts_with('{')
+        || !expected.starts_with('{')
+    {
+        malformed();
+    }
+    (
+        (*name).to_owned(),
+        (*request).to_owned(),
+        (*expected).to_owned(),
+    )
+}
+
+#[test]
+fn an_answer_row_whose_name_holds_the_separator_is_refused() {
+    let ok = answer_row(r#"--- a cliff | {"panels": []} | {"outputs": {"compared": 0}}"#);
+    assert_eq!(ok.0, "a cliff");
+    assert!(ok.1.starts_with('{') && ok.2.starts_with('{'));
+    for bad in [
+        r#"--- boundary 5|6 | {"panels": []} | {"outputs": {}}"#,
+        r#"--- boundary 5 | 6 | {"panels": []} | {"outputs": {}}"#,
+        r#"--- a cliff | 6 | {"outputs": {}}"#,
+        r#"--- a cliff | {"panels": []}"#,
+    ] {
+        let r = std::panic::catch_unwind(|| answer_row(bad));
+        let msg = r.expect_err("a malformed row must be refused");
+        let msg = msg.downcast_ref::<String>().cloned().unwrap_or_default();
+        assert!(msg.contains("row is malformed"), "{bad}: {msg}");
+    }
+}
+
 /// `(law name, law text, request JSON, expected answer line)` of `tests/data/sequence_law_answers.txt`
 fn answer_cases() -> Vec<(String, String, String, String)> {
     let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/sequence_law_answers.txt");
@@ -177,17 +221,14 @@ fn answer_cases() -> Vec<(String, String, String, String)> {
     for line in text.lines() {
         if let Some(name) = line.strip_prefix("=== law ") {
             laws.push((name.trim().to_owned(), String::new()));
-        } else if let Some(rest) = line.strip_prefix("--- ") {
-            let parts: Vec<&str> = rest.splitn(3, '|').map(str::trim).collect();
-            let [name, request, expected] = parts.as_slice() else {
-                panic!("answer line `{line}`");
-            };
+        } else if line.starts_with("--- ") {
+            let (name, request, expected) = answer_row(line);
             let (law_name, law) = laws.last().expect("a law before the first request");
             out.push((
                 format!("{law_name}: {name}"),
                 law.clone(),
-                (*request).to_owned(),
-                (*expected).to_owned(),
+                request,
+                expected,
             ));
         } else if line.starts_with('#') {
             // a comment of the table
@@ -262,20 +303,12 @@ fn scene_answer_cases() -> Vec<(String, String, String, String)> {
     for line in text.lines() {
         if let Some(name) = line.strip_prefix("=== bundled ") {
             law = Some(name.trim().to_owned());
-        } else if let Some(rest) = line.strip_prefix("--- ") {
-            let parts: Vec<&str> = rest.splitn(3, '|').map(str::trim).collect();
-            let [name, request, expected] = parts.as_slice() else {
-                panic!("answer line `{line}`");
-            };
+        } else if line.starts_with("--- ") {
+            let (name, request, expected) = answer_row(line);
             let law = law
                 .clone()
                 .expect("a `=== bundled <name>` line before the first request");
-            out.push((
-                format!("{law}: {name}"),
-                law,
-                (*request).to_owned(),
-                (*expected).to_owned(),
-            ));
+            out.push((format!("{law}: {name}"), law, request, expected));
         }
     }
     out

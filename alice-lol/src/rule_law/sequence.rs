@@ -1457,13 +1457,17 @@ mod tests {
     /// the same file)
     const CASES: &str = include_str!("../../tests/data/sequence_law_cases.txt");
 
-    /// The text of the case of the table whose header starts with `prefix`
-    fn case_text(prefix: &str) -> String {
+    /// The text of the one case of `table` whose header starts with `prefix`; a table with no such
+    /// case or with two of them is refused (a second header with the same start would otherwise
+    /// concatenate two laws into the pin)
+    fn case_text_in(table: &str, prefix: &str) -> String {
         let mut out = String::new();
         let mut inside = false;
-        for line in CASES.lines() {
+        let mut matches = 0usize;
+        for line in table.lines() {
             if let Some(head) = line.strip_prefix("=== ") {
                 inside = head.starts_with(prefix);
+                matches += usize::from(inside);
                 continue;
             }
             if inside {
@@ -1471,8 +1475,34 @@ mod tests {
                 out.push('\n');
             }
         }
-        assert!(!out.is_empty(), "no case `{prefix}` in the table");
+        assert!(
+            matches == 1,
+            "`{prefix}`: {matches} cases in the table (one expected)"
+        );
         out
+    }
+
+    /// The text of the one case of the shared table whose header starts with `prefix`
+    fn case_text(prefix: &str) -> String {
+        case_text_in(CASES, prefix)
+    }
+
+    #[test]
+    fn a_case_prefix_that_matches_two_headers_is_refused() {
+        let two = "=== base: one | reads\nkind sequence\n\n=== base: two | reads\nkind sequence\n";
+        let r = std::panic::catch_unwind(|| case_text_in(two, "base:"));
+        let msg = r.expect_err("two matching headers must be refused");
+        let msg = msg
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| msg.downcast_ref::<&str>().map(|s| (*s).to_owned()))
+            .unwrap_or_default();
+        assert!(msg.contains("2 cases in the table"), "{msg}");
+        assert!(
+            std::panic::catch_unwind(|| case_text_in(two, "other:")).is_err(),
+            "a prefix matching no header must be refused"
+        );
+        assert_eq!(case_text_in(two, "base: two"), "kind sequence\n");
     }
 
     /// The tree of the base case of the table, written by hand, so the parse is pinned and not

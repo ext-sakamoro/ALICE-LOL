@@ -1252,6 +1252,34 @@ def sequence_cases():
 ANSWERS = CASES.with_name("sequence_law_answers.txt")
 
 
+def _answer_row(line: str) -> tuple[str, str, str]:
+    """One row `--- <name> | <request JSON> | <expected answer line>`: exactly three fields around ` | `, the
+    request and the answer JSON objects (the Rust oracle refuses the same rows with the same reason)"""
+    parts = [x.strip() for x in line[4:].split(" | ")]
+    if len(parts) != 3 or not parts[0] or "|" in parts[0] or not parts[1].startswith("{") or not parts[2].startswith("{"):
+        raise ValueError(f"row is malformed (expected `--- <name> | <request JSON> | <expected answer line>`): {line}")
+    return parts[0], parts[1], parts[2]
+
+
+class AnswerTableRows(unittest.TestCase):
+    """the answer tables' row parser refuses a row whose fields are shifted (a `|` in the name, a request that is not
+    an object), as the Rust oracle does; a shifted row otherwise reads as a request error and the mismatch message
+    shows the request as the expected answer"""
+
+    def test_a_good_row_parses(self):
+        self.assertEqual(_answer_row('--- a cliff | {"panels": []} | {"outputs": {"compared": 0}}'),
+                         ("a cliff", '{"panels": []}', '{"outputs": {"compared": 0}}'))
+
+    def test_a_row_whose_name_holds_the_separator_is_refused(self):
+        for bad in ('--- boundary 5|6 | {"panels": []} | {"outputs": {}}',
+                    '--- boundary 5 | 6 | {"panels": []} | {"outputs": {}}',
+                    '--- a cliff | 6 | {"outputs": {}}',
+                    '--- a cliff | {"panels": []}'):
+            with self.subTest(bad=bad), self.assertRaises(ValueError) as e:
+                _answer_row(bad)
+            self.assertIn("row is malformed", str(e.exception))
+
+
 def sequence_answers():
     """(name, law text, request JSON text, expected answer line) of the one answer table both readers take"""
     laws, out = [], []
@@ -1259,7 +1287,7 @@ def sequence_answers():
         if line.startswith("=== law "):
             laws.append([line[len("=== law "):].strip(), ""])
         elif line.startswith("--- "):
-            name, request, expected = [x.strip() for x in line[4:].split("|", 2)]
+            name, request, expected = _answer_row(line)
             out.append((f"{laws[-1][0]}: {name}", laws[-1][1], request, expected))
         elif line.startswith("#"):
             continue
@@ -1279,7 +1307,7 @@ def scene_answers():
         if line.startswith("=== bundled "):
             law = line[len("=== bundled "):].strip()
         elif line.startswith("--- "):
-            name, request, expected = [x.strip() for x in line[4:].split("|", 2)]
+            name, request, expected = _answer_row(line)
             out.append((f"{law}: {name}", law, request, expected))
     return out
 
