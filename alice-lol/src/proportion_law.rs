@@ -56,6 +56,13 @@ pub const MAX_LETS: usize = 256;
 pub const MAX_OUTPUTS: usize = 256;
 /// The most lines
 pub const MAX_LINES: usize = 1024;
+/// The words a line of a proportion law may start with (comment and blank lines aside): the whole
+/// vocabulary of its lines. The parser refuses a line whose first word is not here before it reads
+/// the line, so a reader of law text (a check on the numbers a law holds, say) can tell a law line
+/// from any other line by this table alone
+pub const LINE_WORDS: &[&str] = &[
+    "law", "kind", "derive", "claim", "source", "group", "param", "let", "out", "point", "require",
+];
 
 /// What the reading of a proportion law means, as pins measured from the behaviour of this
 /// module ([`proportion_semantics_fingerprints`]; the oracle recomputes every one)
@@ -309,6 +316,9 @@ impl ProportionLaw {
                 continue;
             }
             let after_kind = std::mem::replace(&mut first_line_after_kind, false);
+            if !LINE_WORDS.contains(&word) {
+                return Err(err(line, format!("unknown line `{word}`")));
+            }
             if word == "derive" {
                 let w: Vec<&str> = rest.split_whitespace().collect();
                 let [p, _file] = w[..] else {

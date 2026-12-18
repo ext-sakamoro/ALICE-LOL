@@ -9,7 +9,7 @@ use alice_lol::law_id::{fold_semantics_pins, LOL_SEMANTICS_ID};
 use alice_lol::motion_law::{SampleError, MOTION_SEMANTICS_ID};
 use alice_lol::proportion_law::{
     measured_proportion_semantics_id, proportion_semantics_fingerprints, Output, ProportionLaw,
-    PROPORTION_PROBE_LAW, PROPORTION_SEMANTICS_ID, PROPORTION_SEMANTICS_PINS,
+    LINE_WORDS, PROPORTION_PROBE_LAW, PROPORTION_SEMANTICS_ID, PROPORTION_SEMANTICS_PINS,
 };
 
 const LIMB: &str = "law limb
@@ -537,4 +537,55 @@ fn the_group_grammar_refuses_what_it_cannot_canonicalise() {
     ))
     .unwrap();
     assert_ne!(plain.law_id(), base.law_id());
+}
+
+/// One line of each kind the module doc lists, written from the doc, not from the parser or the table:
+/// (first word, a law that holds the line)
+const LINE_FIXTURES: &[(&str, &str)] = &[
+    ("law", "law words\nkind proportion\nparam a number = 1 range 0 2\nout o = a\n"),
+    ("kind", "law words\nkind proportion\nparam a number = 1 range 0 2\nout o = a\n"),
+    ("claim", "law words\nkind proportion\nclaim a note\nparam a number = 1 range 0 2\nout o = a\n"),
+    ("source", "law words\nkind proportion\nsource a note\nparam a number = 1 range 0 2\nout o = a\n"),
+    ("param", "law words\nkind proportion\nparam a number = 1 range 0 2\nout o = a\n"),
+    ("group", "law words\nkind proportion\nparam a number = 1 range 0 2\nparam b number = 1 range 0 2\ngroup pair: a\ngroup pair: b\nout o = a\n"),
+    ("let", "law words\nkind proportion\nparam a number = 1 range 0 2\nlet l = a + 1\nout o = l\n"),
+    ("out", "law words\nkind proportion\nparam a number = 1 range 0 2\nout o = a\n"),
+    ("point", "law words\nkind proportion\nparam a number = 1 range 0 2\npoint p = (a, a, 0)\n"),
+    ("require", "law words\nkind proportion\nparam a number = 1 range 0 2\nrequire a <= 2\nout o = a\n"),
+    ("derive", "law child\nkind proportion\nderive words parent.law\nout q = a\n"),
+];
+
+/// The line table is the grammar: it holds exactly the words of the fixtures above, every fixture
+/// reads, and a word outside the table is refused as an unknown line. A word dropped from the table
+/// makes its fixture refused; a word added without a fixture, or a fixture without its word, fails
+/// the set comparison
+#[test]
+fn every_line_word_reads_and_no_other_word_does() {
+    let mut table: Vec<&str> = LINE_WORDS.to_vec();
+    let mut fixed: Vec<&str> = LINE_FIXTURES.iter().map(|(w, _)| *w).collect();
+    assert!(
+        !table.is_empty() && !fixed.is_empty(),
+        "no line word compared"
+    );
+    table.sort_unstable();
+    fixed.sort_unstable();
+    assert_eq!(
+        table, fixed,
+        "the line table and the grammar's fixtures differ"
+    );
+    let parent = ProportionLaw::from_file(LINE_FIXTURES[0].1).unwrap();
+    for (w, text) in LINE_FIXTURES {
+        let read = if *w == "derive" {
+            ProportionLaw::from_file_with(text, &[("words", &parent)])
+        } else {
+            ProportionLaw::from_file(text)
+        };
+        read.unwrap_or_else(|e| panic!("line word `{w}`: {e}"));
+    }
+    for w in ["lett", "params", "note", "field", "1.5"] {
+        let text =
+            format!("law words\nkind proportion\nparam a number = 1 range 0 2\n{w} x\nout o = a\n");
+        let e = ProportionLaw::from_file(&text).expect_err(w).to_string();
+        assert!(e.contains("unknown line"), "{w}: {e}");
+    }
 }
