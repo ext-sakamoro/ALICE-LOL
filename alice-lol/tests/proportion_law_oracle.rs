@@ -589,3 +589,58 @@ fn every_line_word_reads_and_no_other_word_does() {
         assert!(e.contains("unknown line"), "{w}: {e}");
     }
 }
+
+/// The words the parser dispatches on, read from its source (not from the table): the literals it
+/// compares `word` with, the `kind` line, and the string arms of `match word`
+fn dispatched_words(src: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    for op in ["word == \"", "word != \""] {
+        for (i, _) in src.match_indices(op) {
+            let rest = &src[i + op.len()..];
+            words.push(rest[..rest.find('"').unwrap()].to_owned());
+        }
+    }
+    if src.contains("t != \"kind proportion\"") {
+        words.push("kind".to_owned());
+    }
+    let start = src
+        .find("match word {")
+        .expect("the parser has a `match word`");
+    let indent = src[..start].rsplit('\n').next().unwrap().len() + 4;
+    for l in src[start..].lines().skip(1) {
+        let lead = l.len() - l.trim_start().len();
+        if lead < indent - 4 + 1 && l.trim_start().starts_with('}') {
+            break;
+        }
+        if lead != indent || !l.trim_start().starts_with('"') {
+            continue;
+        }
+        let head = l.trim_start().split("=>").next().unwrap();
+        let head = head.split(" if ").next().unwrap();
+        for alt in head.split('|') {
+            words.push(alt.trim().trim_matches('"').to_owned());
+        }
+    }
+    words.sort();
+    words.dedup();
+    words
+}
+
+/// The table and the parser agree: every word the parser dispatches on is in `LINE_WORDS` and the
+/// other way round, counted from the parser's source. An arm added without a table entry fails
+/// here (the refusal before the match would make that arm unreachable)
+#[test]
+fn the_line_table_is_the_words_the_parser_dispatches_on() {
+    let src = include_str!("../src/proportion_law.rs");
+    let dispatched = dispatched_words(src);
+    let mut table: Vec<String> = LINE_WORDS.iter().map(|w| (*w).to_owned()).collect();
+    table.sort();
+    assert!(
+        dispatched.len() > 3 && !table.is_empty(),
+        "no dispatched word compared: {dispatched:?}"
+    );
+    assert_eq!(
+        table, dispatched,
+        "the line table and the parser's dispatch differ"
+    );
+}
