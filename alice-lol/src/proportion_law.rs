@@ -56,10 +56,11 @@ pub const MAX_LETS: usize = 256;
 pub const MAX_OUTPUTS: usize = 256;
 /// The most lines
 pub const MAX_LINES: usize = 1024;
-/// The words a line of a proportion law may start with (comment and blank lines aside): the whole
-/// vocabulary of its lines. The parser refuses a line whose first word is not here before it reads
-/// the line, so a reader of law text (a check on the numbers a law holds, say) can tell a law line
-/// from any other line by this table alone
+/// The words a line of a proportion law may start with
+///
+/// Comment and blank lines aside, the whole vocabulary of its lines. The parser refuses a line
+/// whose first word is not here before it reads the line, so a reader of law text (a check on the
+/// numbers a law holds, say) can tell a law line from any other line by this table alone
 pub const LINE_WORDS: &[&str] = &[
     "law", "kind", "derive", "claim", "source", "group", "param", "let", "out", "point", "require",
 ];
