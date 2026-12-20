@@ -737,6 +737,26 @@ impl LawExpr {
         set.into_iter().collect()
     }
 
+    /// The numeric literals of an expression text as the tokenizer reads them: (byte offset in
+    /// `text`, value), in text order
+    ///
+    /// A sign is an operator, not part of the literal (`-0.5` gives one literal 0.5 at the `0`);
+    /// digits inside a name (`p2`, `atan2`) are part of the name, not a literal
+    ///
+    /// # Errors
+    ///
+    /// The tokenizer's errors: [`ResearchLawError::InvalidNumber`],
+    /// [`ResearchLawError::UnexpectedCharacter`]
+    pub fn number_tokens(text: &str) -> Result<Vec<(usize, f64)>> {
+        Ok(tokenize(text)?
+            .into_iter()
+            .filter_map(|t| match t.kind {
+                Tok::Num(v) => Some((t.position, v)),
+                _ => None,
+            })
+            .collect())
+    }
+
     /// Value of an expression without identifiers
     ///
     /// # Errors
