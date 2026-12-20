@@ -211,6 +211,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `print_export` からの alice-sdf の `export_stl` / `export_stl_ascii` / `export_3mf` / `export_fbx` の再公開 (破壊的変更) これらは LOL の producer の識別子を書かない (ALICE-Law G8) LOL の書き出しは `node_to_stl` / `node_to_3mf` / `node_to_fbx` (と `lol_to_*`) を使う alice-sdf の形のまま書きたい時は alice-sdf から直接使う 戻らないことを compile_fail の試験 `unstamped_writers_are_not_reexported` が固定する
 
 ### Fixed
+- 配線ガード (`scripts/wiring_guard.py`): impl の中の `Self::name(` を、その impl の型の `Type::name(` の呼び出しとして数える 以前は `Self` が所有型と一致せず、`Self::` で呼ばれた method とその先の item が未配線と判定され、clippy の `use_self` と両立しなかった 別の型の impl の中の `Self::name(` は、その別の型の method しか配線しない (試験 2 本、型の照合を外す変異で red)
 - 取り下げられた `pin-project-lite` 0.2.17 を 0.2.19 に上げた (root・fuzz・clippy-lib-canary の lock)
 - `filament_spool_holder` の peg が base から浮いた別の塊になっていた: peg の高さを `base_thickness` (base が z = 0 から始まる前提) から測っていたが、base の `rounded_box` は原点中心 (z ∈ [-t/2, t/2]) なので、1kg 版 (base 5 mm) の peg は base の上面の 2.0 mm 上から始まっていた (`rounded_box` を外寸にした変更の前は base が角丸 3 mm だけ太って重なっていた) peg の底を base の上面から `SPOOL_PEG_OVERLAP` (0.5 mm) だけ base の中に下ろした 試験: peg の軸の上が base の底から peg の上端まで途切れず material で両端の外は air (1kg 200/68/52 と 250g 125/45/30、閉形式)、peg の軸を通る断面が 1 つの塊 peg の高さを元の式に戻すと両方の試験が落ちる
 - template の形の継ぎ目と膜を直した (印刷する大きさで、面が接するだけの継ぎ目と厚み 0 の膜は、印刷する部品すべてで 0 件): 面と面が接するだけで止まっていた部品を相手の中まで延ばし、口を板の面でちょうど止めていた切り取りを面の外まで延ばした 部品ごと:

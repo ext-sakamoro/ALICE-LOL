@@ -433,6 +433,14 @@ def collect_refs(code: str, nodes: list[Node], names: set[str], decl_pos: set[in
             qm = QUAL_RE.search(code, max(0, j - 80), j - 1)
             if qm is not None:
                 qual = qm.group(1)
+        if qual == "Self":
+            # `Self::name` は囲む impl の所有型の `Type::name` と同じ (impl の外の `Self` は
+            # どの型にも一致させない) 所有型が取れなかった impl は `Type::name` と同じく倒す
+            imp = cur
+            while imp is not None and imp.kind not in ("impl", "impl_trait"):
+                imp = imp.parent
+            if imp is not None:
+                qual = imp.name
         refs.append((cid, name, dot, path, qual))
     return refs
 

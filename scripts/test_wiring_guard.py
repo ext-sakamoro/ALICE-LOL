@@ -483,6 +483,40 @@ class NameCollisions(unittest.TestCase):
         self.assertNotIn("LIMIT", unwired(wg.check(crate(files))))
 
 
+class SelfQualifiedCall(unittest.TestCase):
+    """`Self::name(` は、それを囲む impl の型の `Type::name` として数える.
+
+    ⚠️ 実測 (2026-12-20、ALICE-LOL): `Self::from_file_with_source(..)` を呼ぶ method から
+    先の item が未配線と判定され、clippy の use_self (`Self::` を求める) と両立しなかった
+    別の型の impl の中の `Self::name(` は、その別の型の method しか配線しない
+    """
+
+    def test_a_self_call_inside_the_impl_wires_the_method(self):
+        r = crate(
+            {
+                "src/lib.rs": LIB,
+                "src/a.rs": "pub struct Alpha;\nimpl Alpha {\n    pub fn helper() {}\n"
+                "    pub fn entry() { Self::helper(); }\n}\n",
+                EX: "fn main() { mycrate::a::Alpha::entry(); }\n",
+            }
+        )
+        self.assertNotIn("helper", unwired(wg.check(r)))
+
+    def test_a_self_call_inside_another_types_impl_does_not_wire_this_type(self):
+        r = crate(
+            {
+                "src/lib.rs": LIB,
+                "src/a.rs": "pub struct Alpha;\nimpl Alpha { pub fn shared() {} }\n",
+                "src/d.rs": "pub struct Beta;\nimpl Beta {\n    pub fn shared() {}\n"
+                "    pub fn entry() { Self::shared(); }\n}\n",
+                EX: "fn main() { mycrate::d::Beta::entry(); }\n",
+            }
+        )
+        u = unwired(wg.check(r))
+        # Beta::shared は Self:: で呼ばれて配線済、Alpha::shared は誰も呼んでいない
+        self.assertIn("shared", u, f"Alpha::shared が未配線として出ていない: {u}")
+
+
 class QualifiedMethodOwner(unittest.TestCase):
     """`Type::method` で修飾された参照は、**その型の** method しか配線しない.
 
