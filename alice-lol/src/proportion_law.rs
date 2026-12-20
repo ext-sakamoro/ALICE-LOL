@@ -39,6 +39,7 @@
 //! is declared once across parameters, lets and outputs. A law has at least one output, and its
 //! defaults must give finite outputs and hold every `require`.
 
+use std::collections::BTreeSet;
 use std::fmt;
 
 use crate::law_id::{fold_semantics_pins, hex32, LawIdHasher};
@@ -137,6 +138,75 @@ pub struct ProportionParam {
     pub hi: f64,
 }
 
+/// Where a numeric literal of a law file stands: the source label the reader gave
+/// ([`ProportionLaw::from_file_with_source`]; empty for the other readers), its 1-based line and
+/// its 1-based byte column
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct LiteralId {
+    /// the label of the file, as the reader gave it
+    pub source: String,
+    /// 1-based line
+    pub line: usize,
+    /// 1-based byte column of the literal's first character
+    pub col: usize,
+}
+
+/// What a literal is on its line
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LiteralRole {
+    /// a parameter's default
+    Default,
+    /// a parameter's `lo` or `hi`: [`ProportionLaw::bind`] refuses a value outside them and never
+    /// clamps, so they feed no value
+    Range,
+    /// a constant inside a `let`, `out` or `point` expression
+    Expr,
+    /// a constant inside a `require`: it refuses values, it feeds none
+    Guard,
+}
+
+/// A numeric literal of a law file
+#[derive(Debug, Clone, PartialEq)]
+pub struct Literal {
+    /// where it stands
+    pub id: LiteralId,
+    /// its value as written (a sign before an expression constant is an operator, not part of it)
+    pub value: f64,
+    /// what it is on its line
+    pub role: LiteralRole,
+    /// the parameter or line it belongs to (a `require`: the require's text)
+    pub of: String,
+}
+
+/// A literal that no longer feeds the law: a derived law restated the parameter it was the default
+/// or range of, or turned the `let` it was in into a parameter
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shadowed {
+    /// the literal
+    pub literal: Literal,
+    /// the line of the derived law that replaced it: (source label, 1-based line)
+    pub by: (String, usize),
+}
+
+/// The literals of a law, in parallel with its parameters, lets, outputs and requires
+#[derive(Debug, Clone, Default)]
+struct Provenance {
+    /// default, lo, hi of each parameter
+    params: Vec<[Literal; 3]>,
+    lets: Vec<Vec<Literal>>,
+    outputs: Vec<Vec<Literal>>,
+    requires: Vec<Vec<Literal>>,
+    shadowed: Vec<Shadowed>,
+}
+
+/// Where the literals stand is not part of a law: the same text read under two labels is the same
+/// law (equal, and the same [`ProportionLaw::law_id`], which never reads this)
+impl PartialEq for Provenance {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 struct Line {
     name: String,
@@ -165,6 +235,8 @@ pub struct ProportionLaw {
     requires: Vec<Require>,
     /// the law this one derives from: its name and its identifier
     parent: Option<(String, [u8; 32])>,
+    /// where each literal stands (not part of the law's identity)
+    provenance: Provenance,
 }
 
 /// One output of a bound proportion law
@@ -181,6 +253,8 @@ pub enum Output {
 pub struct BoundProportion<'a> {
     law: &'a ProportionLaw,
     values: Vec<f64>,
+    /// the parameters bind was given a value for (their defaults feed nothing)
+    set: Vec<bool>,
     outputs: Vec<Output>,
 }
 
@@ -200,6 +274,59 @@ fn number(s: &str) -> Option<f64> {
         .bytes()
         .all(|c| c.is_ascii_digit() || matches!(c, b'.' | b'-'));
     (plain && v.is_finite()).then_some(v)
+}
+
+/// The 1-based byte column of `part` in `raw` (`part` is a slice of `raw`)
+fn column(raw: &str, part: &str) -> usize {
+    (part.as_ptr() as usize).wrapping_sub(raw.as_ptr() as usize) + 1
+}
+
+/// A literal of the line `raw` (`part` a slice of it)
+fn literal(
+    source: &str,
+    line: usize,
+    raw: &str,
+    part: &str,
+    value: f64,
+    role: LiteralRole,
+    of: &str,
+) -> Literal {
+    Literal {
+        id: LiteralId {
+            source: source.to_owned(),
+            line,
+            col: column(raw, part),
+        },
+        value,
+        role,
+        of: of.to_owned(),
+    }
+}
+
+/// The literals of an expression text `text` (a slice of the line `raw`)
+fn expr_literals(
+    source: &str,
+    line: usize,
+    raw: &str,
+    text: &str,
+    role: LiteralRole,
+    of: &str,
+) -> Result<Vec<Literal>, ProportionLawError> {
+    let at = column(raw, text);
+    Ok(LawExpr::number_tokens(text)
+        .map_err(|e| err(line, format!("`{}`: {e}", text.trim())))?
+        .into_iter()
+        .map(|(k, value)| Literal {
+            id: LiteralId {
+                source: source.to_owned(),
+                line,
+                col: at + k,
+            },
+            value,
+            role,
+            of: of.to_owned(),
+        })
+        .collect())
 }
 
 fn expr(line: usize, text: &str) -> Result<LawExpr, ProportionLawError> {
@@ -273,8 +400,26 @@ impl ProportionLaw {
     /// The errors of [`ProportionLaw::from_file`], and for a derived law: the `derive` line not
     /// right after `kind`, a law that is not given or has another name, a law deriving from
     /// itself, a `let` that reads a name turned into a parameter, a redefined `let` or output
-    #[allow(clippy::too_many_lines)] // one arm per kind of line, in file order
     pub fn from_file_with(text: &str, laws: &[(&str, &Self)]) -> Result<Self, ProportionLawError> {
+        Self::from_file_with_source(text, "", laws)
+    }
+
+    /// [`ProportionLaw::from_file_with`], recording where each numeric literal stands under the
+    /// label `source` (a path relative to the laws' directory, say), so a reader can ask which
+    /// literals feed a value ([`BoundProportion::feeding`]) and which a derived law shadowed
+    /// ([`ProportionLaw::shadowed`]); the law itself (values, identifier, equality) is the same as
+    /// from [`ProportionLaw::from_file_with`]
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`ProportionLaw::from_file_with`]
+    #[allow(clippy::too_many_lines)] // one arm per kind of line, in file order
+    pub fn from_file_with_source(
+        text: &str,
+        source: &str,
+        laws: &[(&str, &Self)],
+    ) -> Result<Self, ProportionLawError> {
+        let mut prov = Provenance::default();
         let mut name = None;
         let mut kind = false;
         let mut params: Vec<ProportionParam> = Vec::new();
@@ -349,6 +494,7 @@ impl ProportionLaw {
                     ));
                 }
                 params.clone_from(&from.params);
+                prov = from.provenance.clone();
                 lets = from
                     .lets
                     .iter()
@@ -458,6 +604,11 @@ impl ProportionLaw {
                     if !(lo <= d && d <= hi) {
                         return Err(err(line, "the default is outside the range"));
                     }
+                    let lits = [
+                        literal(source, line, raw, w[3], d, LiteralRole::Default, n),
+                        literal(source, line, raw, w[5], lo, LiteralRole::Range, n),
+                        literal(source, line, raw, w[6], hi, LiteralRole::Range, n),
+                    ];
                     let param = ProportionParam {
                         name: n.to_owned(),
                         default: d,
@@ -469,6 +620,12 @@ impl ProportionLaw {
                         inherited_params.remove(k);
                         let at = params.iter().position(|q| q.name == n).unwrap_or_default();
                         params[at] = param;
+                        let old = std::mem::replace(&mut prov.params[at], lits);
+                        prov.shadowed
+                            .extend(old.into_iter().map(|literal| Shadowed {
+                                literal,
+                                by: (source.to_owned(), line),
+                            }));
                         continue;
                     }
                     if let Some(k) = promoted {
@@ -478,12 +635,19 @@ impl ProportionLaw {
                             return Err(err(line, format!("`{n}` is a let that reads other names: it cannot become a parameter")));
                         }
                         lets.remove(k);
+                        let old = prov.lets.remove(k);
+                        prov.shadowed
+                            .extend(old.into_iter().map(|literal| Shadowed {
+                                literal,
+                                by: (source.to_owned(), line),
+                            }));
                         inherited_lines.retain(|q| q != n);
                     }
                     if params.len() == MAX_PARAMS {
                         return Err(err(line, format!("more than {MAX_PARAMS} parameters")));
                     }
                     params.push(param);
+                    prov.params.push(lits);
                 }
                 "let" | "out" | "point" => {
                     let Some((n, e)) = rest.split_once('=') else {
@@ -505,11 +669,20 @@ impl ProportionLaw {
                     names.extend(params.iter().map(|p| p.name.as_str()));
                     names.extend(lets.iter().map(|(l, _)| l.as_str()));
                     let mut exprs = Vec::new();
+                    let mut lits = Vec::new();
                     for text in texts {
                         let e = expr(line, text)?;
                         e.compile_named(&names)
                             .map_err(|e| err(line, e.to_string()))?;
                         exprs.push(e);
+                        lits.extend(expr_literals(
+                            source,
+                            line,
+                            raw,
+                            text,
+                            LiteralRole::Expr,
+                            n,
+                        )?);
                     }
                     if word == "let" {
                         if !outputs.is_empty() {
@@ -519,11 +692,13 @@ impl ProportionLaw {
                             return Err(err(line, format!("more than {MAX_LETS} `let` lines")));
                         }
                         lets.push((n.to_owned(), exprs.remove(0)));
+                        prov.lets.push(lits);
                     } else {
                         if outputs.len() == MAX_OUTPUTS {
                             return Err(err(line, format!("more than {MAX_OUTPUTS} outputs")));
                         }
                         outputs.push((n.to_owned(), exprs));
+                        prov.outputs.push(lits);
                     }
                 }
                 "require" => {
@@ -533,6 +708,7 @@ impl ProportionLaw {
                     let mut names: Vec<&str> = RESERVED.to_vec();
                     names.extend(params.iter().map(|p| p.name.as_str()));
                     names.extend(lets.iter().map(|(l, _)| l.as_str()));
+                    let (lt, rt) = (l, r);
                     let (l, r) = (expr(line, l)?, expr(line, r)?);
                     for e in [&l, &r] {
                         e.compile_named(&names)
@@ -543,6 +719,16 @@ impl ProportionLaw {
                         rest.split_once("<=").map_or("", |x| x.0).trim(),
                         rest.split_once("<=").map_or("", |x| x.1).trim()
                     );
+                    let mut lits = expr_literals(source, line, raw, lt, LiteralRole::Guard, &text)?;
+                    lits.extend(expr_literals(
+                        source,
+                        line,
+                        raw,
+                        rt,
+                        LiteralRole::Guard,
+                        &text,
+                    )?);
+                    prov.requires.push(lits);
                     requires.push((text, [l, r]));
                 }
                 _ => return Err(err(line, format!("unknown line `{word}`"))),
@@ -598,6 +784,7 @@ impl ProportionLaw {
             outputs: compiled_outputs,
             requires: compiled_requires,
             parent,
+            provenance: prov,
         };
         // the defaults must give finite outputs, so a law that reads always has one instance
         law.bind(&[])
@@ -615,6 +802,31 @@ impl ProportionLaw {
     #[must_use]
     pub fn groups(&self) -> &[KnobGroup] {
         &self.groups
+    }
+
+    /// Every literal that feeds or guards the law (the shadowed ones apart, see
+    /// [`ProportionLaw::shadowed`]), ordered by where it stands; labelled only when the law was
+    /// read with [`ProportionLaw::from_file_with_source`]
+    #[must_use]
+    pub fn literals(&self) -> Vec<Literal> {
+        let p = &self.provenance;
+        let mut all: Vec<Literal> = p
+            .params
+            .iter()
+            .flat_map(|x| x.iter().cloned())
+            .chain(p.lets.iter().flatten().cloned())
+            .chain(p.outputs.iter().flatten().cloned())
+            .chain(p.requires.iter().flatten().cloned())
+            .collect();
+        all.sort_by(|a, b| a.id.cmp(&b.id));
+        all
+    }
+
+    /// The literals a derived law shadowed: the default and range of a restated parameter, the
+    /// constants of a `let` turned into a parameter (along the whole `derive` chain)
+    #[must_use]
+    pub fn shadowed(&self) -> &[Shadowed] {
+        &self.provenance.shadowed
     }
 
     /// The declared parameters, in file order
@@ -759,12 +971,78 @@ impl ProportionLaw {
         Ok(BoundProportion {
             law: self,
             values: vals,
+            set: seen,
             outputs,
         })
     }
 }
 
 impl BoundProportion<'_> {
+    /// The literals that feed the value of `name` (a parameter, `let`, `out` or `point`): the
+    /// constants of its line and, through every name it reads, of the lines and parameter
+    /// defaults behind it; a parameter bind was given a value for contributes nothing (its default
+    /// is shadowed at run time, see [`BoundProportion::bound_defaults`]); `None` for an unknown
+    /// name. Ordered by where they stand, each once
+    #[must_use]
+    pub fn feeding(&self, name: &str) -> Option<Vec<Literal>> {
+        let law = self.law;
+        let p = &law.provenance;
+        let known = law.params.iter().any(|q| q.name == name)
+            || law.lets.iter().any(|l| l.name == name)
+            || law.outputs.iter().any(|o| o.name == name);
+        if !known {
+            return None;
+        }
+        let mut seen = BTreeSet::new();
+        let mut out: Vec<Literal> = Vec::new();
+        let mut stack = vec![name.to_owned()];
+        while let Some(n) = stack.pop() {
+            if !seen.insert(n.clone()) {
+                continue;
+            }
+            if let Some(j) = law.params.iter().position(|q| q.name == n) {
+                if !self.set[j] {
+                    out.push(p.params[j][0].clone());
+                }
+                continue;
+            }
+            let line = law
+                .lets
+                .iter()
+                .position(|l| l.name == n)
+                .map(|k| (&law.lets[k], &p.lets[k]))
+                .or_else(|| {
+                    law.outputs
+                        .iter()
+                        .position(|o| o.name == n)
+                        .map(|k| (&law.outputs[k], &p.outputs[k]))
+                });
+            if let Some((l, lits)) = line {
+                out.extend(lits.iter().cloned());
+                for e in &l.exprs {
+                    stack.extend(e.identifiers());
+                }
+            }
+        }
+        out.sort_by(|a, b| a.id.cmp(&b.id));
+        out.dedup_by(|a, b| a.id == b.id);
+        Some(out)
+    }
+
+    /// The defaults of the parameters bind was given a value for: shadowed at run time, they feed
+    /// nothing
+    #[must_use]
+    pub fn bound_defaults(&self) -> Vec<Literal> {
+        self.law
+            .provenance
+            .params
+            .iter()
+            .zip(&self.set)
+            .filter(|(_, s)| **s)
+            .map(|(l, _)| l[0].clone())
+            .collect()
+    }
+
     /// The value of every parameter, in the law's declared order
     #[must_use]
     pub fn values(&self) -> &[f64] {
