@@ -748,7 +748,7 @@ reason = "reads proportion law text a person or a model writes, as from_file_wit
 [[entry]]
 path = "alice_lol::proportion_law::BoundProportion::feeding"
 class = "local"
-reason = "the text is an output name, looked up among the outputs this law declares (None for any other); nothing is parsed"
+reason = "the text is a name, looked up among the parameters, lets and outputs this law declares (None for any other); nothing is parsed"
 
 [[entry]]
 path = "alice_lol::research_law::LawExpr::number_tokens"
