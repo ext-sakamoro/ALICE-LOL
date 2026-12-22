@@ -16,12 +16,12 @@ spec.loader.exec_module(gg)
 
 TEMPLATE = """\
 root ::= expr
-intent_grasp ::= "grasp" ws "(" ws hand ws ")"
-@names name_1f@
-@names name_ab@
+intent-grasp ::= "grasp" ws "(" ws hand ws ")"
+@names name-1f@
+@names name-ab@
 @names hand@
-@names unit_length@
-@names unit_render_only@
+@names unit-length@
+@names unit-render-only@
 @names purpose@
 """
 
@@ -34,18 +34,18 @@ def definition(*rows: tuple[str, str], hands=("left", "right"), purposes=("print
             "purpose": list(purposes), "unit": list(units)}
 
 
-GOOD = definition(("sphere", "name_1f"), ("heart", "name_1f"), ("subtract", "name_ab"), ("grasp", "intent_grasp"))
+GOOD = definition(("sphere", "name-1f"), ("heart", "name-1f"), ("subtract", "name-ab"), ("grasp", "intent-grasp"))
 
 
 class Render(unittest.TestCase):
-    def test_writes_each_rule_one_name_per_line_in_row_order(self):
+    def test_writes_each_rule_on_one_line_in_row_order(self):
         out = gg.render(GOOD, TEMPLATE)
-        self.assertIn('name_1f ::= "sphere"\n          | "heart"\n', out)
-        self.assertIn('name_ab ::= "subtract"\n', out)
-        self.assertIn('hand ::= "left"\n       | "right"\n', out)
-        self.assertIn('unit_length ::= "mm"\n              | "in"\n', out)
-        self.assertIn('unit_render_only ::= "world"\n', out)
-        self.assertIn('purpose ::= "print"\n          | "render"\n', out)
+        self.assertIn('name-1f ::= "sphere" | "heart"\n', out)
+        self.assertIn('name-ab ::= "subtract"\n', out)
+        self.assertIn('hand ::= "left" | "right"\n', out)
+        self.assertIn('unit-length ::= "mm" | "in"\n', out)
+        self.assertIn('unit-render-only ::= "world"\n', out)
+        self.assertIn('purpose ::= "print" | "render"\n', out)
         self.assertNotIn("@names", out)
 
     def test_a_dropped_row_drops_its_name(self):
@@ -56,7 +56,7 @@ class Render(unittest.TestCase):
     def test_row_order_is_the_output_order(self):
         rows = list(reversed(GOOD["construct"]))
         out = gg.render({**GOOD, "construct": rows}, TEMPLATE)
-        self.assertIn('name_1f ::= "heart"\n          | "sphere"\n', out)
+        self.assertIn('name-1f ::= "heart" | "sphere"\n', out)
 
 
 class Disagreement(unittest.TestCase):
@@ -69,18 +69,18 @@ class Disagreement(unittest.TestCase):
         self.fails(definition(), message="no construct rows")
 
     def test_no_hand_values(self):
-        self.fails(definition(("sphere", "name_1f"), ("subtract", "name_ab"), hands=()), message="no hand values")
+        self.fails(definition(("sphere", "name-1f"), ("subtract", "name-ab"), hands=()), message="no hand values")
 
     def test_no_purpose_values_or_no_render(self):
-        base = (("sphere", "name_1f"), ("subtract", "name_ab"))
+        base = (("sphere", "name-1f"), ("subtract", "name-ab"))
         self.fails(definition(*base, purposes=()), message="no purpose values")
         self.fails(definition(*base, purposes=("print",)), message="no purpose values")
 
     def test_no_unit_rows(self):
-        self.fails(definition(("sphere", "name_1f"), ("subtract", "name_ab"), units=()), message="no unit rows")
+        self.fails(definition(("sphere", "name-1f"), ("subtract", "name-ab"), units=()), message="no unit rows")
 
     def test_a_unit_with_a_bad_scale_or_name(self):
-        base = (("sphere", "name_1f"), ("subtract", "name_ab"))
+        base = (("sphere", "name-1f"), ("subtract", "name-ab"))
         for bad in ({"name": "mm", "mm": 0.0}, {"name": "mm", "mm": -1.0}, {"name": "mm", "mm": 1}):
             self.fails(definition(*base, units=[bad, {"name": "world"}]), message="positive float")
         self.fails(definition(*base, units=[{"name": "sphere", "mm": 1.0}, {"name": "world"}]),
@@ -90,32 +90,32 @@ class Disagreement(unittest.TestCase):
 
     def test_args_that_do_not_fit_the_rule(self):
         def d(args):
-            return {**definition(("sphere", "name_1f"), ("subtract", "name_ab")),
-                    "construct": [{"name": "sphere", "rule": "name_1f", "args": args},
-                                  {"name": "subtract", "rule": "name_ab"}]}
+            return {**definition(("sphere", "name-1f"), ("subtract", "name-ab")),
+                    "construct": [{"name": "sphere", "rule": "name-1f", "args": args},
+                                  {"name": "subtract", "rule": "name-ab"}]}
         gg.render(d("L"), TEMPLATE)
         for bad in ("", "LL", "Z"):
             self.fails(d(bad), message="do not fit rule")
 
     def test_a_name_twice(self):
-        self.fails(definition(("sphere", "name_1f"), ("sphere", "name_ab")), message="defined twice")
+        self.fails(definition(("sphere", "name-1f"), ("sphere", "name-ab")), message="defined twice")
 
     def test_a_rule_with_no_place(self):
-        d = definition(("sphere", "name_1f"), ("subtract", "name_ab"), ("torus", "name_2f"))
+        d = definition(("sphere", "name-1f"), ("subtract", "name-ab"), ("torus", "name-2f"))
         self.fails(d, message="no @names place")
 
     def test_a_place_with_no_rows(self):
-        self.fails(definition(("sphere", "name_1f")), message="places with no rows")
+        self.fails(definition(("sphere", "name-1f")), message="places with no rows")
 
     def test_a_place_twice(self):
-        self.fails(GOOD, TEMPLATE + "@names name_1f@\n", message="appears twice")
+        self.fails(GOOD, TEMPLATE + "@names name-1f@\n", message="appears twice")
 
     def test_an_intent_row_the_template_does_not_spell(self):
-        d = definition(("sphere", "name_1f"), ("subtract", "name_ab"), ("throw", "intent_grasp"))
+        d = definition(("sphere", "name-1f"), ("subtract", "name-ab"), ("throw", "intent-grasp"))
         self.fails(d, message="does not spell")
 
     def test_a_name_that_is_not_an_identifier(self):
-        self.fails(definition(("Sphere", "name_1f"), ("subtract", "name_ab")), message="not a lower-case")
+        self.fails(definition(("Sphere", "name-1f"), ("subtract", "name-ab")), message="not a lower-case")
 
 
 class Repository(unittest.TestCase):
