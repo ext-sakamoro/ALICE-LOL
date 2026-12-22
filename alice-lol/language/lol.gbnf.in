@@ -58,9 +58,9 @@ root ::= ws (units | program | expr | law | worldlaw) ws
 # from the `unit` table of `alice-lol/language/constructs.toml`.
 
 units ::= "units" ws "(" ws unitpurpose ws "," ws (program | expr) ws ")"
-unitpurpose ::= unit_length ws "," ws purpose | unit_render_only ws "," ws "render"
-@names unit_length@
-@names unit_render_only@
+unitpurpose ::= unit-length ws "," ws purpose | unit-render-only ws "," ws "render"
+@names unit-length@
+@names unit-render-only@
 @names purpose@
 
 # ─── 監査 Law (行ごとに 1 項、`runtime_parser::parse_law`) ──────────────
@@ -84,8 +84,7 @@ ident ::= [a-zA-Z_] [a-zA-Z0-9_-]*
 # 物の材質と雨を Physics の parameter の名前と単位で書く 値の式は research law の式
 worldlaw ::= "law" sp worldname nl "kind world" nl worldline (nl worldline)* nl?
 worldline ::= worldparam | worldlet | worldmaterial | worldbasis | worldrain | worldrate | worldhand | worldhandbasis | worldhandspread | worlddynamic | worlddynamicbasis
-worldparam ::= "param" sp worldname sp "number = " worldnumber sp "range" sp worldnumber sp worldnumber
-             | "param" sp worldname sp "switch = " worldonoff
+worldparam ::= "param" sp worldname sp "number = " worldnumber sp "range" sp worldnumber sp worldnumber | "param" sp worldname sp "switch = " worldonoff
 worldlet ::= "let" sp worldname " = " worldexpr
 worldmaterial ::= "material" sp worldname sp worldfield " = " worldexpr
 worldbasis ::= "material" sp worldname sp ("shear_modulus" | "poisson_ratio" | "adhesion" | "contact_area" | "contact_angle") " basis " ("measured" | "assumed")
@@ -97,10 +96,7 @@ worlddynamicbasis ::= "material" sp worldname " dynamic basis " ("measured" | "a
 worldrain ::= "rain = " (worldonoff | worldname)
 worldrate ::= "rain_rate = " worldexpr
 worldonoff ::= "on" | "off"
-worldfield ::= "density" | "friction" | "static_friction" | "bounce"
-             | "stretch_compliance" | "bend_compliance" | "edge_compliance"
-             | "volume_compliance" | "shape_stiffness" | "damping" | "sdf_friction"
-             | "shear_modulus" | "poisson_ratio" | "adhesion" | "contact_area" | "contact_angle"
+worldfield ::= "density" | "friction" | "static_friction" | "bounce" | "stretch_compliance" | "bend_compliance" | "edge_compliance" | "volume_compliance" | "shape_stiffness" | "damping" | "sdf_friction" | "shear_modulus" | "poisson_ratio" | "adhesion" | "contact_area" | "contact_angle"
 worldname ::= [a-z] [a-z0-9_]*
 worldnumber ::= "-"? [0-9]+ ("." [0-9]+)?
 worldexpr ::= worldterm ((" + " | " - " | " * " | " / " | " ^ ") worldterm)*
@@ -132,40 +128,29 @@ entities ::= "entities" ws "(" ws (expr ws exprtail*)? ")"
 # Argument order follows the IntentNode field order. Object references
 # are unsigned integer NodeIds, hands are bare identifiers.
 
-intent ::= intent_grasp
-         | intent_id_only
-         | intent_vec3_1f
-         | intent_point
-         | intent_throw
-         | intent_id_vec3_1f
-         | intent_align
-         | intent_id_1f
-         | intent_rest
-         | intent_latent
-         | intent_compose
-         | intent_music
+intent ::= intent-grasp | intent-id-only | intent-vec3-1f | intent-point | intent-throw | intent-id-vec3-1f | intent-align | intent-id-1f | intent-rest | intent-latent | intent-compose | intent-music
 
-intent_grasp ::= "grasp" ws "(" ws uint ws "," ws hand ws "," ws number ws ")"
-intent_id_only ::= name_intent_id_only ws "(" ws uint ws ")"
-intent_vec3_1f ::= name_intent_vec3_1f ws "(" ws number ws "," ws number ws "," ws number ws "," ws number ws ")"
-intent_point ::= "point" ws "(" ws number ws "," ws number ws "," ws number ws "," ws hand ws ")"
-intent_throw ::= "throw" ws "(" ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws hand ws ")"
-intent_id_vec3_1f ::= name_intent_id_vec3_1f ws "(" ws uint ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws ")"
-intent_align ::= "align" ws "(" ws uint ws "," ws number ws "," ws number ws "," ws number ws ")"
-intent_id_1f ::= name_intent_id_1f ws "(" ws uint ws "," ws number ws ")"
-intent_rest ::= "rest" ws "(" ws uint ws ")"
-intent_latent ::= "latent" ws "(" ws number ws "," ws number ws "," ws number ws "," ws number ws numbertail* ")"
-intent_compose ::= name_intent_compose ws "(" ws intent ws intenttail_inner* ")"
-intent_music ::= "music" ws "(" ws uint ws "," ws uint ws "," ws uint ws "," ws uint ws "," ws uint ws "," ws uint ws "," ws uint ws "," ws uint ws ")"
+intent-grasp ::= "grasp" ws "(" ws uint ws "," ws hand ws "," ws number ws ")"
+intent-id-only ::= name-intent-id-only ws "(" ws uint ws ")"
+intent-vec3-1f ::= name-intent-vec3-1f ws "(" ws number ws "," ws number ws "," ws number ws "," ws number ws ")"
+intent-point ::= "point" ws "(" ws number ws "," ws number ws "," ws number ws "," ws hand ws ")"
+intent-throw ::= "throw" ws "(" ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws hand ws ")"
+intent-id-vec3-1f ::= name-intent-id-vec3-1f ws "(" ws uint ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws ")"
+intent-align ::= "align" ws "(" ws uint ws "," ws number ws "," ws number ws "," ws number ws ")"
+intent-id-1f ::= name-intent-id-1f ws "(" ws uint ws "," ws number ws ")"
+intent-rest ::= "rest" ws "(" ws uint ws ")"
+intent-latent ::= "latent" ws "(" ws number ws "," ws number ws "," ws number ws "," ws number ws numbertail* ")"
+intent-compose ::= name-intent-compose ws "(" ws intent ws intenttail-inner* ")"
+intent-music ::= "music" ws "(" ws uint ws "," ws uint ws "," ws uint ws "," ws uint ws "," ws uint ws "," ws uint ws "," ws uint ws "," ws uint ws ")"
 
-intenttail_inner ::= "," ws intent ws
+intenttail-inner ::= "," ws intent ws
 numbertail ::= "," ws number ws
 
-@names name_intent_id_only@
-@names name_intent_vec3_1f@
-@names name_intent_id_vec3_1f@
-@names name_intent_id_1f@
-@names name_intent_compose@
+@names name-intent-id-only@
+@names name-intent-vec3-1f@
+@names name-intent-id-vec3-1f@
+@names name-intent-id-1f@
+@names name-intent-compose@
 
 @names hand@
 uint ::= [0-9]+
@@ -196,61 +181,40 @@ signchar ::= "+" | "-"
 
 # ─── Expression dispatcher ────────────────────────────────────────────
 
-expr ::= prim_1f
-       | prim_0f
-       | prim_2f
-       | prim_3f
-       | prim_4f
-       | prim_5f
-       | prim_6f
-       | prim_7f
-       | prim_9f
-       | prim_10f
-       | op_variadic
-       | op_k_children
-       | op_2k_children
-       | op_ab
-       | op_1f_ab
-       | op_2f_ab
-       | mod_1f_child
-       | mod_2f_child
-       | mod_3f_child
-       | mod_4f_child
-       | mod_6f_child
-       | mod_child_only
+expr ::= prim-1f | prim-0f | prim-2f | prim-3f | prim-4f | prim-5f | prim-6f | prim-7f | prim-9f | prim-10f | op-variadic | op-k-children | op-2k-children | op-ab | op-1f-ab | op-2f-ab | mod-1f-child | mod-2f-child | mod-3f-child | mod-4f-child | mod-6f-child | mod-child-only
 
 # ─── Primitives (fixed number of floats, no children) ─────────────────
 
-prim_0f ::= name_0f ws "(" ws ")"
-prim_1f ::= name_1f ws "(" ws number ws ")"
-prim_2f ::= name_2f ws "(" ws number ws "," ws number ws ")"
-prim_3f ::= name_3f ws "(" ws number ws "," ws number ws "," ws number ws ")"
-prim_4f ::= name_4f ws "(" ws number ws "," ws number ws "," ws number ws "," ws number ws ")"
-prim_5f ::= name_5f ws "(" ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws ")"
-prim_6f ::= name_6f ws "(" ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws ")"
-prim_9f ::= name_9f ws "(" ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws ")"
-prim_7f ::= name_7f ws "(" ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws ")"
-prim_10f ::= name_10f ws "(" ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws ")"
+prim-0f ::= name-0f ws "(" ws ")"
+prim-1f ::= name-1f ws "(" ws number ws ")"
+prim-2f ::= name-2f ws "(" ws number ws "," ws number ws ")"
+prim-3f ::= name-3f ws "(" ws number ws "," ws number ws "," ws number ws ")"
+prim-4f ::= name-4f ws "(" ws number ws "," ws number ws "," ws number ws "," ws number ws ")"
+prim-5f ::= name-5f ws "(" ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws ")"
+prim-6f ::= name-6f ws "(" ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws ")"
+prim-9f ::= name-9f ws "(" ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws ")"
+prim-7f ::= name-7f ws "(" ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws ")"
+prim-10f ::= name-10f ws "(" ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws ")"
 
-@names name_0f@
+@names name-0f@
 
-@names name_1f@
+@names name-1f@
 
-@names name_2f@
+@names name-2f@
 
-@names name_3f@
+@names name-3f@
 
-@names name_4f@
+@names name-4f@
 
-@names name_5f@
+@names name-5f@
 
-@names name_6f@
+@names name-6f@
 
-@names name_7f@
+@names name-7f@
 
-@names name_9f@
+@names name-9f@
 
-@names name_10f@
+@names name-10f@
 
 # ─── Operations (Boolean / combining constructs) ──────────────────────
 #
@@ -261,26 +225,26 @@ prim_10f ::= name_10f ws "(" ws number ws "," ws number ws "," ws number ws "," 
 # op_1f_ab: name(number, expr, expr) — smooth_subtract / morph etc.
 # op_2f_ab: name(number, number, expr, expr).
 
-op_variadic ::= name_variadic ws "(" ws expr ws exprtail exprtail* ")"
-op_k_children ::= name_k_children ws "(" ws number ws exprtail exprtail exprtail* ")"
-op_2k_children ::= name_2k_children ws "(" ws number ws "," ws number ws exprtail exprtail exprtail* ")"
-op_ab ::= name_ab ws "(" ws expr ws "," ws expr ws ")"
-op_1f_ab ::= name_1f_ab ws "(" ws number ws "," ws expr ws "," ws expr ws ")"
-op_2f_ab ::= name_2f_ab ws "(" ws number ws "," ws number ws "," ws expr ws "," ws expr ws ")"
+op-variadic ::= name-variadic ws "(" ws expr ws exprtail exprtail* ")"
+op-k-children ::= name-k-children ws "(" ws number ws exprtail exprtail exprtail* ")"
+op-2k-children ::= name-2k-children ws "(" ws number ws "," ws number ws exprtail exprtail exprtail* ")"
+op-ab ::= name-ab ws "(" ws expr ws "," ws expr ws ")"
+op-1f-ab ::= name-1f-ab ws "(" ws number ws "," ws expr ws "," ws expr ws ")"
+op-2f-ab ::= name-2f-ab ws "(" ws number ws "," ws number ws "," ws expr ws "," ws expr ws ")"
 
 exprtail ::= "," ws expr ws
 
-@names name_variadic@
+@names name-variadic@
 
-@names name_k_children@
+@names name-k-children@
 
-@names name_2k_children@
+@names name-2k-children@
 
-@names name_ab@
+@names name-ab@
 
-@names name_1f_ab@
+@names name-1f-ab@
 
-@names name_2f_ab@
+@names name-2f-ab@
 
 # ─── Modifiers / transforms (floats + one child) ──────────────────────
 #
@@ -291,25 +255,25 @@ exprtail ::= "," ws expr ws
 # mod_6f_child:    name(number, number, number, number, number, number, expr)
 # mod_child_only:  name(expr)
 
-mod_1f_child ::= name_1f_child ws "(" ws number ws "," ws expr ws ")"
-mod_2f_child ::= name_2f_child ws "(" ws number ws "," ws number ws "," ws expr ws ")"
-mod_3f_child ::= name_3f_child ws "(" ws number ws "," ws number ws "," ws number ws "," ws expr ws ")"
-mod_4f_child ::= name_4f_child ws "(" ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws expr ws ")"
-mod_6f_child ::= name_6f_child ws "(" ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws expr ws ")"
-mod_child_only ::= name_child_only ws "(" ws expr ws ")"
+mod-1f-child ::= name-1f-child ws "(" ws number ws "," ws expr ws ")"
+mod-2f-child ::= name-2f-child ws "(" ws number ws "," ws number ws "," ws expr ws ")"
+mod-3f-child ::= name-3f-child ws "(" ws number ws "," ws number ws "," ws number ws "," ws expr ws ")"
+mod-4f-child ::= name-4f-child ws "(" ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws expr ws ")"
+mod-6f-child ::= name-6f-child ws "(" ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws number ws "," ws expr ws ")"
+mod-child-only ::= name-child-only ws "(" ws expr ws ")"
 
-@names name_1f_child@
+@names name-1f-child@
 
-@names name_2f_child@
+@names name-2f-child@
 
-@names name_3f_child@
+@names name-3f-child@
 
 # rotate_q's x/y/z/w must be unit length to within a tight tolerance (~8
 # significant digits per component needed); a model generating one should
 # copy an existing exact quaternion rather than invent decimal digits by
 # hand -- rotate(x, y, z) in degrees is the form for a hand-written rotation.
-@names name_4f_child@
+@names name-4f-child@
 
-@names name_6f_child@
+@names name-6f-child@
 
-@names name_child_only@
+@names name-child-only@

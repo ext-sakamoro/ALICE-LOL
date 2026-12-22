@@ -24,7 +24,7 @@ pub fn name_buckets() -> Vec<(String, Vec<String>)> {
                 out.push(b);
             }
             let lhs = lhs.trim();
-            if lhs.starts_with("name_") {
+            if lhs.starts_with("name-") {
                 cur = Some((lhs.to_string(), quoted(rhs)));
             }
         } else if let Some(b) = cur.as_mut() {
@@ -171,26 +171,26 @@ pub fn snippet(rule: &str, name: &str) -> Option<String> {
         return Some(format!("{name}({args})"));
     }
     let s = match rule {
-        "name_0f" => format!("{name}()"),
-        "name_1f" => format!("{name}({})", nums(1)),
-        "name_2f" => format!("{name}({})", nums(2)),
-        "name_3f" => format!("{name}({})", nums(3)),
-        "name_4f" => format!("{name}({})", nums(4)),
-        "name_5f" => format!("{name}({})", nums(5)),
-        "name_6f" => format!("{name}({})", nums(6)),
-        "name_7f" => format!("{name}({})", nums(7)),
-        "name_9f" => format!("{name}({})", nums(9)),
-        "name_10f" => format!("{name}({})", nums(10)),
-        "name_variadic" => format!("{name}({CHILD_A}, {CHILD_B}, cylinder(0.4, 1.0))"),
-        "name_k_children" | "name_1f_ab" => format!("{name}(0.3, {CHILD_A}, {CHILD_B})"),
-        "name_2k_children" => format!("{name}(0.3, 3.0, {CHILD_A}, {CHILD_B})"),
-        "name_ab" => format!("{name}({CHILD_A}, {CHILD_B})"),
-        "name_2f_ab" => format!("{name}(0.3, 0.2, {CHILD_A}, {CHILD_B})"),
-        "name_1f_child" => format!("{name}(2.0, {CHILD_A})"),
-        "name_2f_child" => format!("{name}(1.0, 0.5, {CHILD_A})"),
-        "name_3f_child" => format!("{name}(1.0, 2.0, 3.0, {CHILD_A})"),
-        "name_6f_child" => format!("{name}(2.0, 2.0, 1.0, 3.0, 3.0, 3.0, {CHILD_A})"),
-        "name_child_only" => format!("{name}({CHILD_A})"),
+        "name-0f" => format!("{name}()"),
+        "name-1f" => format!("{name}({})", nums(1)),
+        "name-2f" => format!("{name}({})", nums(2)),
+        "name-3f" => format!("{name}({})", nums(3)),
+        "name-4f" => format!("{name}({})", nums(4)),
+        "name-5f" => format!("{name}({})", nums(5)),
+        "name-6f" => format!("{name}({})", nums(6)),
+        "name-7f" => format!("{name}({})", nums(7)),
+        "name-9f" => format!("{name}({})", nums(9)),
+        "name-10f" => format!("{name}({})", nums(10)),
+        "name-variadic" => format!("{name}({CHILD_A}, {CHILD_B}, cylinder(0.4, 1.0))"),
+        "name-k-children" | "name-1f-ab" => format!("{name}(0.3, {CHILD_A}, {CHILD_B})"),
+        "name-2k-children" => format!("{name}(0.3, 3.0, {CHILD_A}, {CHILD_B})"),
+        "name-ab" => format!("{name}({CHILD_A}, {CHILD_B})"),
+        "name-2f-ab" => format!("{name}(0.3, 0.2, {CHILD_A}, {CHILD_B})"),
+        "name-1f-child" => format!("{name}(2.0, {CHILD_A})"),
+        "name-2f-child" => format!("{name}(1.0, 0.5, {CHILD_A})"),
+        "name-3f-child" => format!("{name}(1.0, 2.0, 3.0, {CHILD_A})"),
+        "name-6f-child" => format!("{name}(2.0, 2.0, 1.0, 3.0, 3.0, 3.0, {CHILD_A})"),
+        "name-child-only" => format!("{name}({CHILD_A})"),
         _ => return None,
     };
     Some(s)

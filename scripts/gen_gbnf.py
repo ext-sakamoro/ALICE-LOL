@@ -8,16 +8,18 @@ generated: alice-lol/lol.gbnf (the canonical grammar, read by `LOL_GBNF`) and ev
            tracked file named `lol.gbnf` (the copies shipped for distribution, found with
            `git ls-files`, so a new copy is covered without editing this script)
 
-A name list is written one name per line, the `|` of each further line under the `::=`:
+A name list is written on one line, the alternatives separated by `|`:
 
-    name_1f ::= "sphere"
-              | "octahedron"
+    name-1f ::= "sphere" | "octahedron"
+
+Rule names carry no `_` and a rule stays on one line, so that other GBNF readers
+(llama.cpp and the tools built on it) accept the same file, not only our own reader
 
 usage: python3 scripts/gen_gbnf.py           write the generated files
        python3 scripts/gen_gbnf.py --check   compare instead (exit 1 on a difference)
 
 Either mode fails when the definition and the template do not agree: no rows, a name twice,
-a row whose rule has no place in the template, a `@names` place with no rows, an `intent_*`
+a row whose rule has no place in the template, a `@names` place with no rows, an `intent-*`
 row whose rule in the template spells a different name, no purpose values (or none named
 `render`), no unit rows, a unit whose `mm` is not a positive float, or a row whose `args` (the kind of each
 number argument) has another length than its rule's number count
@@ -46,7 +48,7 @@ def outputs() -> list[Path]:
     copies = sorted(ROOT / p for p in tracked if p and (ROOT / p) != CANONICAL)
     return [CANONICAL, *copies]
 
-PLACE = re.compile(r"^@names ([a-z0-9_]+)@$", re.M)
+PLACE = re.compile(r"^@names ([a-z0-9_-]+)@$", re.M)
 NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
@@ -55,19 +57,17 @@ class DefinitionError(Exception):
 
 
 def name_list(rule: str, names: list[str]) -> str:
-    pad = " " * (len(rule) + 3)
-    first = f'{rule} ::= "{names[0]}"'
-    return "\n".join([first] + [f'{pad}| "{n}"' for n in names[1:]])
+    return f"{rule} ::= " + " | ".join(f'"{n}"' for n in names)
 
 
 def rule_numbers(rule: str) -> int | None:
-    """how many number arguments a `name_*` rule takes before its children (None: not known here)"""
-    m = re.fullmatch(r"name_(\d+)[fk](?:_child|_children|_ab)?", rule)
+    """how many number arguments a `name-*` rule takes before its children (None: not known here)"""
+    m = re.fullmatch(r"name-(\d+)[fk](?:-child|-children|-ab)?", rule)
     if m:
         return int(m.group(1))
-    if rule in ("name_k_children",):
+    if rule in ("name-k-children",):
         return 1
-    if rule in ("name_ab", "name_variadic", "name_child_only"):
+    if rule in ("name-ab", "name-variadic", "name-child-only"):
         return 0
     return None
 
@@ -90,7 +90,7 @@ def render(definition: dict, template: str) -> str:
             if not re.fullmatch(r"[HLIACRX]*", args) or (count is not None and len(args) != count):
                 raise DefinitionError(f"construct {name!r}: args {args!r} do not fit rule {rule} "
                                       f"({count} numbers, kinds H L I A C R X)")
-        if rule.startswith("intent_"):
+        if rule.startswith("intent-"):
             if not re.search(rf'^{re.escape(rule)} ::= "{re.escape(name)}"', template, re.M):
                 raise DefinitionError(f"intent row {name!r}: the template's {rule} does not spell it")
             continue
@@ -113,7 +113,7 @@ def render(definition: dict, template: str) -> str:
         mm = u.get("mm")
         if mm is not None and not (isinstance(mm, float) and mm > 0):
             raise DefinitionError(f"unit {u['name']!r}: mm must be a positive float")
-        lists.setdefault("unit_length" if mm is not None else "unit_render_only", []).append(u["name"])
+        lists.setdefault("unit-length" if mm is not None else "unit-render-only", []).append(u["name"])
 
     places = PLACE.findall(template)
     if len(places) != len(set(places)):

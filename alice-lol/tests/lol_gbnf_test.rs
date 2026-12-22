@@ -570,3 +570,116 @@ fn accepts_world_laws_and_their_fields_are_the_fields_the_reader_knows() {
     assert!(rejects(g, "law f\nkind world\nrain = 1\n"));
     assert!(rejects(g, "law F\nkind world\nrain = on\n"));
 }
+
+/// Rule names stay inside `[A-Za-z0-9-]` and every rule body stays on one
+/// line, so the one canonical file loads in other GBNF readers too, not only
+/// in ours.
+///
+/// Measured 2026-12-22 against a llama.cpp build (`b1-edd2b70`): a rule name
+/// containing `_` is rejected with `expecting newline or end at _<tail>`, and a
+/// rule body continued on the following line with `|` is rejected with
+/// `expecting name at | <tail>`. Either one aborts the process before a single
+/// token is sampled, so a grammar that only our own reader accepts cannot be
+/// used for constrained decoding anywhere else.
+///
+/// The two mutation tests below keep this check honest: each re-introduces one
+/// of the two shapes and asserts it is reported.
+#[test]
+fn rule_names_and_layout_load_in_other_gbnf_readers() {
+    let (rules, with_underscore, continued) = scan_rule_layout(LOL_GBNF);
+    // A 0-comparison must fail, not pass: an unreadable or empty file reaches
+    // this with 0 rules and no findings, which would otherwise look clean.
+    assert!(
+        rules > 50,
+        "only {rules} rule definition(s) seen — the grammar did not load"
+    );
+    assert!(
+        with_underscore.is_empty(),
+        "rule name(s) containing `_` on line(s) {with_underscore:?}: other GBNF readers stop at the `_`"
+    );
+    assert!(
+        continued.is_empty(),
+        "rule body continued with `|` on line(s) {continued:?}: other GBNF readers want one rule per line"
+    );
+}
+
+#[test]
+fn an_underscore_in_a_rule_name_is_reported() {
+    let mutated = LOL_GBNF.replacen("name-", "name_", 1);
+    assert_ne!(mutated, LOL_GBNF, "the mutation did not apply");
+    let (rules, with_underscore, _) = scan_rule_layout(&mutated);
+    assert!(rules > 50, "mutation changed the rule count to {rules}");
+    assert!(
+        !with_underscore.is_empty(),
+        "an `_` in a rule name went unreported"
+    );
+}
+
+#[test]
+fn a_rule_split_over_two_lines_is_reported() {
+    let mutated = LOL_GBNF.replacen(" | ", "\n         | ", 1);
+    assert_ne!(mutated, LOL_GBNF, "the mutation did not apply");
+    let (_, _, continued) = scan_rule_layout(&mutated);
+    assert!(
+        !continued.is_empty(),
+        "a rule body continued on the next line went unreported"
+    );
+}
+
+/// `(rule definitions, lines whose code part holds `_`, lines starting with `|`)`
+///
+/// Only the code part of a line can carry a rule name, so quoted literals,
+/// bracket classes and `#` comments are skipped — the construct names the
+/// grammar accepts are themselves written with `_` and must stay that way.
+fn scan_rule_layout(text: &str) -> (usize, Vec<usize>, Vec<usize>) {
+    fn code_only(line: &str) -> String {
+        let mut out = String::new();
+        let mut it = line.chars();
+        let mut state = 0u8; // 0 = code, 1 = quoted literal, 2 = bracket class
+        while let Some(c) = it.next() {
+            match state {
+                0 => match c {
+                    '"' => state = 1,
+                    '[' => state = 2,
+                    '#' => break,
+                    _ => out.push(c),
+                },
+                1 => {
+                    if c == '\\' {
+                        it.next();
+                    } else if c == '"' {
+                        state = 0;
+                    }
+                }
+                _ => {
+                    if c == '\\' {
+                        it.next();
+                    } else if c == ']' {
+                        state = 0;
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    let mut rules = 0usize;
+    let mut with_underscore = Vec::new();
+    let mut continued = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        let code = code_only(line);
+        if code.contains('_') {
+            with_underscore.push(i + 1);
+        }
+        if line.trim_start().starts_with('|') {
+            continued.push(i + 1);
+        }
+        if let Some((lhs, _)) = code.split_once("::=") {
+            let lhs = lhs.trim();
+            if !lhs.is_empty() && lhs.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+                rules += 1;
+            }
+        }
+    }
+    (rules, with_underscore, continued)
+}

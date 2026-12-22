@@ -35,16 +35,16 @@ fn buckets() -> &'static Buckets {
         };
         let mut cur: Option<String> = None;
         let mut push = |rule: &str, names: Vec<String>| match rule {
-            "name_1f" => b.prims.extend(names.into_iter().map(|n| (n, 1))),
-            "name_2f" => b.prims.extend(names.into_iter().map(|n| (n, 2))),
-            "name_3f" => b.prims.extend(names.into_iter().map(|n| (n, 3))),
-            "name_4f" => b.prims.extend(names.into_iter().map(|n| (n, 4))),
-            "name_variadic" => b.variadic.extend(names),
-            "name_k_children" => b.k_children.extend(names),
-            "name_ab" => b.ab.extend(names),
-            "name_1f_ab" => b.f1_ab.extend(names),
-            "name_1f_child" => b.m1.extend(names),
-            "name_3f_child" => b.m3.extend(names),
+            "name-1f" => b.prims.extend(names.into_iter().map(|n| (n, 1))),
+            "name-2f" => b.prims.extend(names.into_iter().map(|n| (n, 2))),
+            "name-3f" => b.prims.extend(names.into_iter().map(|n| (n, 3))),
+            "name-4f" => b.prims.extend(names.into_iter().map(|n| (n, 4))),
+            "name-variadic" => b.variadic.extend(names),
+            "name-k-children" => b.k_children.extend(names),
+            "name-ab" => b.ab.extend(names),
+            "name-1f-ab" => b.f1_ab.extend(names),
+            "name-1f-child" => b.m1.extend(names),
+            "name-3f-child" => b.m3.extend(names),
             _ => {}
         };
         for line in alice_lol::LOL_GBNF.lines() {
@@ -55,7 +55,7 @@ fn buckets() -> &'static Buckets {
             }
             if let Some((lhs, rhs)) = t.split_once("::=") {
                 let lhs = lhs.trim().to_string();
-                cur = lhs.starts_with("name_").then_some(lhs.clone());
+                cur = lhs.starts_with("name-").then_some(lhs.clone());
                 if cur.is_some() {
                     push(&lhs, quoted(rhs));
                 }
