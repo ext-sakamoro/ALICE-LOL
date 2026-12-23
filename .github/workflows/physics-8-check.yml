@@ -1,0 +1,51 @@
+# Temporary: the physics tests against alice-physics 8.0.0 (one commit), and the same tests on the lock as it is
+name: Physics 8 check
+on:
+  push:
+    branches: [wip/20261223-physics-8-check]
+permissions:
+  contents: read
+env:
+  PHYSICS_SHA: df8c48d5134938cb6a3be278bd8f6332b33443b2
+jobs:
+  check:
+    name: ${{ matrix.arm }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, arm: physics-8 }
+          - { os: ubuntu-24.04, arm: lock }
+          - { os: macos-15, arm: physics-8 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Resolve
+        run: |
+          cp .github/physics8.py "$RUNNER_TEMP/p8.py"
+          if [ "${{ matrix.arm }}" = physics-8 ]; then
+            python3 "$RUNNER_TEMP/p8.py" override "$PHYSICS_SHA" 8.0.0 alice-lol/Cargo.toml alice-world-auditor/Cargo.toml
+          else
+            python3 "$RUNNER_TEMP/p8.py" show
+          fi
+          git diff --stat
+      - name: Tests
+        run: |
+          r() { python3 "$RUNNER_TEMP/p8.py" run "$RUNNER_TEMP/logs" "$@"; }
+          T=(cargo test --locked --no-fail-fast)
+          r 1 thermal -- "${T[@]}" -p alice-lol --features physics --test analytic_thermal
+          r 1 world-law -- "${T[@]}" -p alice-lol --features physics --test world_law_physics
+          r 1 auditor-search -- "${T[@]}" -p alice-world-auditor --features physics --test phase3_search_oracles
+          r 1 auditor-verdict -- "${T[@]}" -p alice-world-auditor --features physics --test phase5_verdict_oracles
+          r 1 law-release -- "${T[@]}" --release -p alice-lol --features physics --test analytic_thermal --test world_law_physics
+          r 1 auditor-release -- "${T[@]}" --release -p alice-world-auditor --features physics
+          r 0 examples -- cargo build --locked --examples --features physics
+          r 0 clippy -- cargo clippy --locked -p alice-lol -p alice-world-auditor --all-targets --features alice-lol/physics,alice-world-auditor/physics -- -D warnings -D clippy::pedantic -D clippy::nursery
+          r 1 workspace -- "${T[@]}" --features physics
+      - name: Verdict
+        run: python3 "$RUNNER_TEMP/p8.py" verdict "$RUNNER_TEMP/logs" 9
